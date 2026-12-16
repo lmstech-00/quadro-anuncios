@@ -1,0 +1,613 @@
+// Quadro de avisos — leitura dos PDFs e desenho das folhas (mesma lógica dos editores originais).
+const Lib = (() => {
+const E = (() => {// Porta de extrair.py: lê a apostila a partir dos itens de texto do pdf.js.
+const MESES = "JANEIRO|FEVEREIRO|MARÇO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
+const LIMITE_COLUNAS = 247, TOPO_CORPO = 62, BASE_CORPO = 604, GAP_ESPACO = 1.2;
+const RUIDO = new RegExp(
+  "^[_\\s]*$|^TESOUROS DA$|^PALAVRA DE DEUS$|^FA[ÇC]A SEU MELHOR$|^NO MINIST.RIO$|^NOSSA$|^VIDA CRIST.$|" +
+  "Congregation|ISSN|Shuster|Wallkill|Vigia de|Workbook|published|Associa.{1,3}o Torre|Imagem da capa|" +
+  "Vol\\. \\d+, No\\.|mwb\\d\\d|©|˘|^\\d{1,2}$|^[^\\w(\\[“]+$|Coment.rios (iniciais|finais)|C.ntico \\d+ e ora");
+const ACENTOS = { "´": "́", "˜": "̃", "¸": "̧", "ˆ": "̂", "`": "̀", "¨": "̈" };
+
+function linhasDaPagina(pag) {
+  const topo = pag.view[3];
+  let its = pag.items.map(i => ({ s: i.str, x: i.transform[4], y: topo - i.transform[5], w: i.width, fs: Math.abs(i.transform[3]) }));
+  const saida = [];
+  for (let k = 0; k < its.length; k++) {
+    const it = its[k];
+    if (it.s.length === 1 && ACENTOS[it.s]) {
+      const comb = ACENTOS[it.s];
+      let j = k + 1;
+      while (j < its.length && !its[j].s.replace(/[\x00-\x20]/g, "")) j++;
+      const b = its[j];
+      let q = saida.length - 1;
+      while (q >= 0 && !saida[q].s.trim()) q--;
+      const a = saida[q];
+      const junta = (letra) => (letra === "ı" ? "i" : letra) + comb;
+      const proxNext = b && /^[A-Za-zÀ-ÿı]/.test(b.s) && Math.abs(b.y - it.y) < 9 && Math.abs(it.x - b.x) < 6;
+      const proxPrev = a && /[A-Za-zÀ-ÿı]$/.test(a.s) && Math.abs(a.y - it.y) < 9 && Math.abs(it.x - (a.x + a.w)) < 5;
+      if (comb === "̧") {
+        if (b && /^[cC]/.test(b.s) && Math.abs(b.y - it.y) < 1.5 && Math.abs(it.x - b.x) < 6) { b.s = (b.s[0] + comb + b.s.slice(1)).normalize("NFC"); continue; }
+      } else {
+        if (proxNext && it.y < b.y - 2) { b.s = (junta(b.s[0]) + b.s.slice(1)).normalize("NFC"); continue; }
+        if (proxPrev) { a.s = a.s.slice(0, -1) + junta(a.s.slice(-1)).normalize("NFC"); continue; }
+      }
+    }
+    saida.push(it);
+  }
+  its = saida.map(i => ({ ...i, s: i.s.replace(/[\x00-\x1f]/g, "") })).filter(i => i.s.trim());
+  its.sort((a, b) => a.y - b.y || a.x - b.x);
+  const grupos = [];
+  for (const it of its) {
+    const g = grupos.find(g => Math.abs(g.y - it.y) < 1.2);
+    if (g) g.its.push(it); else grupos.push({ y: it.y, its: [it] });
+  }
+  const linhas = [];
+  for (const g of grupos) {
+    g.its.sort((a, b) => a.x - b.x);
+    let seg = [];
+    const fecha = () => {
+      if (!seg.length) return;
+      let texto = "", xAnt = null;
+      for (const it of seg) {
+        const t = it.s.trim();
+        texto += (xAnt !== null && it.x - xAnt < GAP_ESPACO) ? t : (texto ? " " + t : t);
+        xAnt = it.x + it.w;
+      }
+      const fs = Math.max(...seg.map(i => i.fs));
+      const last = seg[seg.length - 1];
+      linhas.push({ x0: seg[0].x, y0: g.y - 0.8 * fs, x1: last.x + last.w, y1: g.y + 0.2 * fs, texto: texto.trim() });
+      seg = [];
+    };
+    for (const it of g.its) {
+      const p = seg[seg.length - 1];
+      if (p && it.x - (p.x + p.w) > 14) fecha();
+      seg.push(it);
+    }
+    fecha();
+  }
+  return linhas.filter(l => l.texto);
+}
+
+function cabecalho(linhas) {
+  const ped = linhas.filter(l => l.y0 < 30 && !/^\d+$/.test(l.texto.replace(/ /g, "")))
+    .map(l => [l.x0, l.texto.replace(/ /g, "")]).sort((a, b) => a[0] - b[0]);
+  const txt = ped.map(p => p[1]).join("");
+  const m = txt.match(new RegExp(`^(\\d+)(?:-(\\d+))?DE(${MESES})(?:[–-](\\d+)DE(${MESES}))?(.*)$`));
+  if (!m) return [null, null];
+  const [, d1, d2, m1, d3, m2, resto] = m;
+  const datas = d2 ? `${d1}-${d2} DE ${m1}` : d3 ? `${d1} DE ${m1}–${d3} DE ${m2}` : `${d1} DE ${m1}`;
+  return [datas, resto.replace(/(?<=[A-ZÇÃÕ])(?=\d)/g, " ").trim()];
+}
+
+const arruma = t => { if (t.startsWith("˙")) t = "• " + t.slice(1).trimStart(); return t.replaceAll("˙", "®"); };
+
+function paragrafos(linhas) {
+  const paras = []; let atual = [], ant = null;
+  for (const l of linhas) {
+    let novo = false;
+    if (ant) { if (l.y0 - ant.y0 > 1.25 * (l.pitch ?? 11.5)) novo = true; else if (l.x0 < ant.x0 - 4) novo = true; }
+    if (l.texto.startsWith("•")) novo = true;
+    if (novo && atual.length) { paras.push(atual); atual = []; }
+    atual.push(l.texto); ant = l;
+  }
+  if (atual.length) paras.push(atual);
+  return paras.map(p => {
+    let s = p[0];
+    for (const n of p.slice(1)) {
+      if (s.endsWith("-") && /^\p{Ll}/u.test(n)) s = s.slice(0, -1) + n;
+      else if (s.endsWith("-") && /^\d/.test(n)) s = s + n;
+      else s = s + " " + n;
+    }
+    return s;
+  });
+}
+
+function separaItens(colunas) {
+  const itens = []; let atual = null, cantico = null; const legendas = [];
+  const todas = [];
+  for (const col of colunas) { todas.push(null); todas.push(...col); }
+  for (const l of todas) {
+    if (l === null) { if (atual) itens.push(atual); atual = null; continue; }
+    const t = arruma(l.texto);
+    const mc = t.match(/^C.ntico (\d+)$/);
+    if (mc) { cantico = mc[1]; continue; }
+    if (RUIDO.test(t)) continue;
+    const m = t.match(/^([1-8])\.\s+(.*)$/);
+    if (m && (!atual || +m[1] > atual.num)) {
+      if (atual) itens.push(atual);
+      atual = { num: +m[1], tl: [m[2]], linhas: [], minOk: /\(\d+ min\)/.test(m[2]) };
+      continue;
+    }
+    if (!atual) { legendas.push(t); continue; }
+    if (!atual.minOk) { atual.tl.push(t); atual.minOk = /\(\d+ min\)/.test(t); continue; }
+    atual.linhas.push({ ...l, texto: t });
+  }
+  if (atual) itens.push(atual);
+  const final = itens.map(it => {
+    let t = it.tl[0];
+    for (const n of it.tl.slice(1)) t = (t.endsWith("-") && /^\p{Ll}/u.test(n)) ? t.slice(0, -1) + n : t + " " + n;
+    const mm = t.match(/\((\d+) min\)\s*(.*)$/);
+    const o = { num: it.num, titulo: mm ? t.slice(0, mm.index).trim() : t, minutos: mm ? +mm[1] : null, tag: mm ? mm[2].trim() : "", paragrafos: paragrafos(it.linhas) };
+    if (o.paragrafos[0] === "Consideração." && !o.tag) o.tag = o.paragrafos.shift();
+    return o;
+  });
+  return [final, cantico, legendas];
+}
+
+function corpo(linhas, duas, topo = TOPO_CORPO, base = BASE_CORPO) {
+  const c = linhas.filter(l => l.y0 >= topo && l.y0 < base);
+  const ord = ls => ls.slice().sort((a, b) => Math.round(a.y0) - Math.round(b.y0) || a.x0 - b.x0);
+  const colunas = duas ? [ord(c.filter(l => l.x0 < LIMITE_COLUNAS)), ord(c.filter(l => l.x0 >= LIMITE_COLUNAS))] : [ord(c)];
+  const difs = [];
+  for (const col of colunas) for (let i = 1; i < col.length; i++) { const d = col[i].y0 - col[i - 1].y0; if (d >= 8 && d <= 18) difs.push(d); }
+  difs.sort((a, b) => a - b);
+  const pitch = difs.length ? difs[Math.floor(difs.length / 5)] : 11.5;
+  colunas.forEach(col => col.forEach(l => { l.pitch = pitch; }));
+  return colunas;
+}
+
+function extrairSemanas(paginas) {
+  const semanas = [], sup = {};
+  paginas.forEach((pag, idx) => {
+    const linhas = linhasDaPagina(pag), pn = idx + 1;
+    const [datas, leitura] = cabecalho(linhas);
+    const inicio = linhas.some(l => l.texto === "TESOUROS DA");
+    if (datas && leitura && inicio) semanas.push({ datas, leitura, paginas: [pn], colunas: [], faixaTopo: [], faixaBase: [] });
+    else if (datas && !leitura) { sup[datas] = linhas; return; }
+    else if (!semanas.length) return;
+    else semanas[semanas.length - 1].paginas.push(pn);
+    const s = semanas[semanas.length - 1];
+    s.colunas.push(...corpo(linhas, inicio, inicio ? TOPO_CORPO : 15));
+    if (inicio) s.faixaTopo.push(...linhas.filter(l => l.y0 >= 30 && l.y0 < TOPO_CORPO).map(l => l.texto));
+    s.faixaBase.push(...linhas.filter(l => l.y0 >= BASE_CORPO).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).map(l => l.texto));
+  });
+  return semanas.map(s => {
+    const [itens, cantico, legendas] = separaItens(s.colunas);
+    const topo = s.faixaTopo.join(" "), base = s.faixaBase.join(" ");
+    const o = { datas: s.datas, leitura: s.leitura, paginas: s.paginas, itens, cantico_meio: cantico, legendas };
+    let m = topo.match(/C.ntico (\d+) e ora/); o.cantico_inicial = m ? m[1] : null;
+    m = base.match(/C.ntico (\d+) e ora/); o.cantico_final = m ? m[1] : null;
+    m = topo.match(/\((\d+) min\)/); o.min_iniciais = m ? +m[1] : 1;
+    m = base.match(/Coment.rios finais \((\d+) min\)/); o.min_finais = m ? +m[1] : 3;
+    const su = sup[s.datas];
+    if (su) {
+      const [is] = separaItens(corpo(su, false, 15, 700));
+      for (const it of itens) if (is.length && it.num === is[0].num) {
+        if (it.paragrafos.length && !it.tag) it.tag = it.paragrafos[0].replace(/\s*\(Veja a p\. \d+\.\)/, "").trim();
+        it.paragrafos = is[0].paragrafos;
+      }
+    }
+    return o;
+  });
+}
+
+return { extrairSemanas };
+})();
+
+const D = (() => {// Porta de designacoes.py: lê os PDFs de nomes e monta os nomes de cada semana.
+const MESES = { janeiro: 1, fevereiro: 2, "março": 3, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
+const ABREV = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+const FIXOS = /T\s*ESOUROS DA PALAVRA DE DEUS|FA[ÇC]A SEU MELHOR NO MINIST[ÉE]RIO|NOSSA VIDA CRIST[ÃA]|Coment[áa]rios [fﬁ]nais \(\d+ min\)\s*\|?|C[aâ]n?tic+o\s*:?\s*\d+(\s+e\s+ora[çc][ãa]o)?|\|/gi;
+
+const semAcento = s => s.normalize("NFD").replace(/\p{Mn}/gu, "");
+const chave = t => semAcento(t).toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, "");
+function limpaNome(txt) {
+  txt = txt.replace(/\s+/g, " ");
+  txt = txt.replace(/^[ :|\-–—.,;]+|[ :|\-–—.,;]+$/g, "");
+  txt = txt.replace(/(?<=[A-Za-zÀ-ÿ])0|0(?=[A-Za-zÀ-ÿ])/g, "O");
+  return txt.toUpperCase();
+}
+const iso = (a, m, d) => `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+function textoLayout(paginas) {
+  const out = [];
+  for (const pag of paginas) {
+    const its = pag.items.filter(i => i.str.trim()).map(i => ({ s: i.str.replace(/[\x00-\x1f]/g, ""), x: i.transform[4], y: i.transform[5], w: i.width, fs: Math.abs(i.transform[3]) }));
+    its.sort((a, b) => b.y - a.y || a.x - b.x);
+    const grupos = [];
+    for (const it of its) { const g = grupos.find(g => Math.abs(g.y - it.y) < 2.5); if (g) g.its.push(it); else grupos.push({ y: it.y, its: [it] }); }
+    grupos.sort((a, b) => b.y - a.y);
+    for (const g of grupos) {
+      g.its.sort((a, b) => a.x - b.x);
+      let linha = "", fim = null;
+      for (const it of g.its) {
+        const gap = fim === null ? 0 : it.x - fim;
+        if (fim === null) linha += " ".repeat(Math.round(it.x / 4.5));
+        else if (gap < 1) linha += "";
+        else if (gap < 6) linha += " ";
+        else linha += " ".repeat(Math.max(2, Math.round(gap / 4.5)));
+        linha += it.s.trim();
+        fim = it.x + it.w;
+      }
+      out.push(linha);
+    }
+    out.push("");
+  }
+  return out.join("\n");
+}
+
+function inicioDaSemana(datas) {
+  const m = datas.match(/^\s*(\d+)(?:\s*[-–]\s*\d+)?\s+DE\s+(\w+)/i);
+  return { d: +m[1], m: MESES[semAcento(m[2]).toLowerCase()] };
+}
+
+function leBloco(bloco) {
+  const ini = bloco.search(/T\s*ESOUROS DA PALAVRA/);
+  const cabeca = ini >= 0 ? bloco.slice(0, ini) : bloco.slice(0, 300);
+  const d = { pres: "", orac_ini: "", orac_fim: "", dir: "", leit: "", itens: {} };
+  let m = cabeca.match(/presidente[ \t]*:[ \t]*(\S.*)$/im); d.pres = m ? limpaNome(m[1]) : "";
+  m = cabeca.match(/ora[çc][ãa]o[ \t]*:[ \t]*(\S.*)$/im); d.orac_ini = m ? limpaNome(m[1]) : "";
+  const corpo = bloco.slice(cabeca.length);
+  const orac = [...corpo.matchAll(/ora[çc][ãa]o[ \t]*:[ \t]*(\S.*)$/gim)];
+  d.orac_fim = orac.length ? limpaNome(orac[orac.length - 1][1]) : "";
+  const ancoras = []; let pos = 0;
+  for (let n = 1; n <= 8; n++) {
+    const re = new RegExp(`(?<![\\w.])${n}\\.\\s+`, "g"); re.lastIndex = pos;
+    const mm = re.exec(corpo); if (!mm) break;
+    ancoras.push([n, mm]); pos = mm.index + mm[0].length;
+  }
+  ancoras.forEach(([n, mm], i) => {
+    const fim = i + 1 < ancoras.length ? ancoras[i + 1][1].index : corpo.length;
+    d.itens[n] = corpo.slice(mm.index + mm[0].length, fim);
+  });
+  const r8 = d.itens[8] || "";
+  m = r8.match(/dirigente[ \t]*:[ \t]*(.*?)[ \t]*(?=leitor[ \t]*:|$)/im); d.dir = m ? limpaNome(m[1].replace(FIXOS, " ")) : "";
+  m = r8.match(/leitor[ \t]*:[ \t]*(.*?)[ \t]*(?=c[aâ]n?tic|$)/im); d.leit = m ? limpaNome(m[1]) : "";
+  return d;
+}
+
+function leDesignacoes(txt) {
+  txt = txt.replaceAll("\f", "\n");
+  const assembleias = new Set([...txt.matchAll(/SEMANA\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*\d{4}\s*:\s*ASSEMBLEIA/gi)].map(m => `${+m[1]}/${+m[2]}`));
+  const cab = [...txt.matchAll(/^[ \t]*(\d{1,2})[ \t]*(?:[-–][ \t]*\d{1,2}[ \t]*)?de[ \t]+([a-zçã]+)/gim)].filter(m => MESES[semAcento(m[2]).toLowerCase()]);
+  const semanas = {};
+  cab.forEach((m, i) => {
+    const bloco = txt.slice(m.index, i + 1 < cab.length ? cab[i + 1].index : txt.length);
+    semanas[`${+m[1]}/${MESES[semAcento(m[2]).toLowerCase()]}`] = leBloco(bloco);
+  });
+  return [semanas, assembleias];
+}
+
+function blocosIguais(a, b) {
+  const b2j = new Map();
+  b.forEach((x, j) => { if (!b2j.has(x)) b2j.set(x, []); b2j.get(x).push(j); });
+  const achaMaior = (alo, ahi, blo, bhi) => {
+    let besti = alo, bestj = blo, bestsize = 0, j2len = new Map();
+    for (let i = alo; i < ahi; i++) {
+      const novo = new Map();
+      for (const j of b2j.get(a[i]) || []) {
+        if (j < blo) continue; if (j >= bhi) break;
+        const k = (j2len.get(j - 1) || 0) + 1; novo.set(j, k);
+        if (k > bestsize) { besti = i - k + 1; bestj = j - k + 1; bestsize = k; }
+      }
+      j2len = novo;
+    }
+    return [besti, bestj, bestsize];
+  };
+  const fila = [[0, a.length, 0, b.length]], res = [];
+  while (fila.length) {
+    const [alo, ahi, blo, bhi] = fila.pop();
+    const [i, j, k] = achaMaior(alo, ahi, blo, bhi);
+    if (k) {
+      res.push([i, j, k]);
+      if (alo < i && blo < j) fila.push([alo, i, blo, j]);
+      if (i + k < ahi && j + k < bhi) fila.push([i + k, ahi, j + k, bhi]);
+    }
+  }
+  return res.sort((x, y) => x[0] - y[0]);
+}
+
+function nomesDoItem(regiao, item) {
+  const apostila = [item.titulo, item.minutos != null ? `(${item.minutos} min)` : "", item.tag, ...item.paragrafos].join(" ");
+  const doc = regiao.replace(FIXOS, " ").split(/\s+/).filter(t => t && !/^\d+\.$/.test(t));
+  const A = apostila.split(/\s+/).filter(Boolean).map(chave), B = doc.map(chave);
+  const usados = new Set();
+  for (const [i, , k] of blocosIguais(B, A)) for (let q = i; q < i + k; q++) usados.add(q);
+  const sobra = doc.filter((t, i) => !usados.has(i) && chave(t));
+  if (!sobra.length) return [];
+  const partes = []; let atual = [];
+  for (const t of sobra) { if (t.toUpperCase() === "E" && atual.length) { partes.push(atual); atual = []; } else atual.push(t); }
+  if (atual.length) partes.push(atual);
+  return partes.map(p => limpaNome(p.join(" ")));
+}
+
+function leFimDeSemana(txt, ano) {
+  const saida = { receber: {}, enviar: {}, assembleia: {} }; let secao = null;
+  for (const ln of txt.split("\n")) {
+    if (/ORADORES A RECEBER/i.test(ln)) secao = "receber"; else if (/ORADORES A ENVIAR/i.test(ln)) secao = "enviar";
+    const m = ln.match(/^\s*(\d{2})\/(\d{2})\b(.*)$/); if (!m) continue;
+    const dt = iso(ano, +m[2], +m[1]);
+    if (ln.toUpperCase().includes("ASSEMBLEIA")) { saida.assembleia[dt] = m[3].replace(/^[\s—–-]+/, "").trim(); continue; }
+    const cols = m[3].trim().split(/\s{2,}/);
+    if (secao && cols.length >= 3) {
+      const reg = { tema: cols[0].replace(/^\d+\.\s*/, "").trim(), orador: cols[1].trim(), cong: (cols.length > 3 || secao === "enviar") ? cols[2].trim() : "", pres: secao === "receber" && cols.length > 3 ? cols[3].trim() : "" };
+      if (secao === "enviar" && cols.length >= 3) reg.cong = cols[2].trim();
+      saida[secao][dt] = reg;
+    }
+  }
+  return saida;
+}
+
+function leEscala(txt) {
+  const saida = {};
+  for (const ln of txt.split("\n")) {
+    const cols = ln.trim().split(/\s{2,}/); if (cols.length !== 2) continue;
+    const dia = cols[0].match(/^(\d{1,2})/), mes = cols[0].match(new RegExp("\\b(" + Object.keys(ABREV).join("|") + ")\\b", "i"));
+    if (dia && mes && /^[A-Za-zÀ-ÿ]/.test(cols[1])) saida[`${+dia[1]}/${ABREV[mes[1].toLowerCase()]}`] = limpaNome(cols[1]);
+  }
+  return saida;
+}
+
+class Designacoes {
+  constructor(ano, { designacoes, fimDeSemana, escala } = {}) {
+    this.ano = ano;
+    [this.meio, this.assembleias] = designacoes ? leDesignacoes(designacoes) : [{}, new Set()];
+    this.fds = fimDeSemana ? leFimDeSemana(fimDeSemana, ano) : { receber: {}, enviar: {}, assembleia: {} };
+    this.escala = escala ? leEscala(escala) : {};
+  }
+  daSemana(sem) {
+    const ini = inicioDaSemana(sem.datas);
+    const base = Date.UTC(this.ano, ini.m - 1, ini.d);
+    const dias = [...Array(7)].map((_, i) => { const t = new Date(base + i * 864e5); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); });
+    const chv = `${ini.d}/${ini.m}`, nomes = {}, d = this.meio[chv];
+    if (d) {
+      Object.assign(nomes, { pres: d.pres, pres_fim: d.pres, orac: d.orac_ini, orac_fim: d.orac_fim, dir: d.dir, leit: d.leit });
+      for (const it of sem.itens) {
+        const n = it.num; if (n === 8 || !(n in d.itens)) continue;
+        const ns = nomesDoItem(d.itens[n], it);
+        if ([4, 5, 6].includes(n)) ns.slice(0, 2).forEach((nome, i) => { nomes[`n${n}${"ab"[i]}`] = nome; });
+        else nomes[`n${n}`] = ns.join(" ");
+      }
+    }
+    for (const dt of dias) {
+      const r = this.fds.receber[dt];
+      if (r) Object.assign(nomes, { disc_tema: r.tema, fds_pres: r.pres.toUpperCase(), disc_orad: [r.orador.toUpperCase(), r.cong.toUpperCase()].filter(Boolean).join(" / ") });
+      const e = this.fds.enviar[dt];
+      if (e) Object.assign(nomes, { env_tema: e.tema, env_orad: [e.orador.toUpperCase(), e.cong.toUpperCase()].filter(Boolean).join(" / ") });
+      if (dt in this.fds.assembleia) nomes.assembleia = `${dt.slice(8)}/${dt.slice(5, 7)} — ${this.fds.assembleia[dt]}`;
+    }
+    if (chv in this.escala && !("assembleia" in nomes)) nomes.sent_leit = this.escala[chv];
+    if (this.assembleias.has(chv) && !("assembleia" in nomes)) nomes.assembleia = "ASSEMBLEIA";
+    return nomes;
+  }
+}
+
+return { textoLayout, Designacoes };
+})();
+
+const Fo = (() => {// Porta de gerar_folhas.py (desenho da folha). P = { txt, rect, medir } (PDF ou SVG).
+const CONGREGACAO = "Congregação Jd. Interlagos - Ribeirão Preto SP";
+const S = 595.28 / 1166.0, OFF = 12.1;
+const Y = px => px * S + OFF, X = px => (px - 6) * S;
+const FS = 7.2, FS_TIT1 = 11.84, FS_TIT2 = 10.7, FS_TIT3 = 8.89, FS_CONG = 8.33, FS_PARTE = 8.3, FS_BARRA = 10.56, FS_FDS = 8.89, FS_PRES_FDS = 5.9;
+const ROW = 15.0, LEAD = 8.9, BAR_H = 15.3, BASE_OFF = 0.8;
+const X_BAR0 = 38.8, X_BAR1 = 556.5, X_TXT = 39.5, X_NUM = 39.7, X_TIT = 51.3, X_BTXT = 40.7, X_COL = 221.3, X_LAB = 392.3,
+  X_VAL = 461.2, X_N1R = 449.1, X_SLASH = 455.6, X_CENTRO = 297.9, X_TEMA_LAB = 129.4, X_TEMA_C = 280.8, TEMA_W = 119.0,
+  X_ORAD_C = 366.7, X_ORAD_L = 343.6, X_ORAD_VAL = 473.8, WRAP_DESC = 512.0;
+const COR = { tesouros: "#329598", ministerio: "#BF8F00", vida: "#BE3300", discurso: "#BFBFBF", sentinela: "#FF9900", orador: "#00B0F0" };
+const CINZA = "#7F7F7F", PRETO = "#000000", BRANCO = "#FFFFFF";
+const SEM_PAR = new Set(["Discurso", "O que você diria?"]);
+
+const fmtDatas = d => d.replaceAll("-", "–").replace(/(?<!\d)1(?!\d)/g, "1.º");
+function nomeLeitura(txt) {
+  const i = txt.indexOf(" "); const livro = i < 0 ? txt : txt.slice(0, i), caps = i < 0 ? "" : txt.slice(i + 1);
+  return `${livro.charAt(0).toUpperCase()}${livro.slice(1).toLowerCase()} ${caps.replaceAll("-", "–")}`.trim();
+}
+function montaDesc(it) {
+  const n = it.num, ps = it.paragrafos || [];
+  let mins = (it.minutos !== null && it.minutos !== undefined && it.minutos !== "") ? `(${it.minutos} min)` : "";
+  const tag = it.tag || "";
+  if (n === 1) return mins;
+  if (n === 7) return `${mins} ${tag || "Consideração."}`.trim();
+  if (n === 2) return `${mins}  ${ps.filter(p => !p.startsWith("Que joias")).slice(0, 1).join(" ")}`.trim();
+  if (n === 8) return `${mins} ${ps.join(" ")}`.trim();
+  if ([4, 5, 6].includes(n)) { if (tag) mins += ` ${tag}`; return `${mins} — ${ps.join(" ")}`.trim(); }
+  return `${mins} ${ps.join(" ")}`.trim();
+}
+
+function desenharFolha(sem, nomes, congregacao, P) {
+  nomes = nomes || {};
+  const quebra = (texto, bold, tam, largura) => {
+    const linhas = []; let atual = null;
+    for (const p of texto.split(" ")) {
+      const cand = atual === null ? p : atual + " " + p;
+      if (atual !== null && P.medir(cand, bold, tam) > largura) { linhas.push(atual); atual = p; } else atual = cand;
+    }
+    if (atual !== null) linhas.push(atual);
+    return linhas;
+  };
+  const txt = (x, base, s, bold = false, tam = FS, cor = PRETO, al = "l") => { if (s) P.txt(x, base, s, bold, tam, cor, al); };
+  const base1 = (topo, h = ROW, tam = FS) => topo + h / 2 + BASE_OFF + 0.718 * tam / 2;
+  const bloco = (topo, h, linhas, x, o = {}) => {
+    const { bold = true, tam = FS, cor = PRETO, al = "c", offs = null } = o, n = linhas.length;
+    const b = topo + h / 2 - (n - 1) * LEAD / 2 + BASE_OFF + 0.718 * tam / 2;
+    linhas.forEach((ln, i) => txt(x, offs ? topo + offs[i] : b + i * LEAD, ln, bold, tam, cor, al));
+  };
+  const nome = (k, x, base, al = "l") => txt(x, base, nomes[k] || "", true, FS, PRETO, al);
+  const rotulo = (x, base, s, tam = FS, al = "l") => txt(x, base, s, true, tam, CINZA, al);
+  const faixa = (y, texto, cor) => { P.rect(X_BAR0, y, X_BAR1 - X_BAR0, BAR_H, cor); txt(X_BTXT, y + 11.0, texto, true, FS_BARRA, BRANCO); return y + ROW; };
+
+  const parte = (y, it) => {
+    const n = it.num, b = base1(y), bt = base1(y, ROW, FS_PARTE);
+    txt(X_NUM, bt, String(n), true, FS_PARTE); txt(X_TIT, bt, it.titulo, true, FS_PARTE);
+    const par = [4, 5, 6].includes(n) && !SEM_PAR.has(it.titulo);
+    if ([1, 2, 3, 7].includes(n)) nome(`n${n}`, X_VAL, b);
+    else if ([4, 5, 6].includes(n)) {
+      if (par) { nome(`n${n}a`, X_N1R, b, "r"); txt(X_SLASH, b, "/", true, FS, PRETO, "c"); nome(`n${n}b`, X_VAL, b); }
+      else nome(`n${n}a`, X_VAL, b);
+    } else if (n === 8) { rotulo(X_LAB, b, "Dirigente:"); nome("dir", X_VAL, b); }
+    if (n === 3) { txt(X_COL, b, montaDesc(it)); return y + ROW; }
+    y += ROW;
+    let linhas = quebra(montaDesc(it), false, FS, WRAP_DESC); if (!linhas.length) linhas = [""];
+    const h = Math.max(n === 2 ? 2 * ROW : ROW, 10.8 + (linhas.length - 1) * LEAD + 4.2);
+    linhas.forEach((ln, i) => txt(X_TXT, y + 10.8 + i * LEAD, ln));
+    if (n === 8) { rotulo(X_LAB, y + 10.8, "Leitor:"); nome("leit", X_VAL, y + 10.8); }
+    return y + h;
+  };
+
+  const datas = fmtDatas(sem.datas), itens = {}; sem.itens.forEach(it => { itens[it.num] = it; });
+  txt(X_CENTRO, Y(191.8), "REUNIÕES SEMANA", true, FS_TIT1, PRETO, "c");
+  txt(X_CENTRO, Y(219.8), datas, true, FS_TIT2, PRETO, "c");
+  txt(X_CENTRO, Y(261.8), "REUNIÃO VIDA E MINISTÉRIO CRISTÃO", true, FS_TIT3, PRETO, "c");
+  txt(X_TXT, Y(310.5), congregacao, true, FS_CONG);
+  txt(X_TXT, Y(374.8), datas, true);
+  txt(X_COL, Y(369.8), nomeLeitura(sem.leitura), true);
+  rotulo(X_LAB, Y(369.8), "Presidente:"); nome("pres", X_VAL, Y(369.8));
+  if (sem.cantico_inicial) txt(X_TXT, Y(398.2), `Cântico ${sem.cantico_inicial}`);
+  rotulo(X_LAB, Y(398.2), "Oração:"); nome("orac", X_VAL, Y(398.2));
+  txt(X_TXT, Y(428.0), `Comentários iniciais (${sem.min_iniciais} min)`);
+
+  let y = Y(437);
+  y = faixa(y, "TESOUROS DA PALAVRA DE DEUS", COR.tesouros);
+  for (const n of [1, 2, 3]) if (itens[n]) y = parte(y, itens[n]);
+  y = faixa(y, "FAÇA SEU MELHOR NO MINISTÉRIO", COR.ministerio);
+  for (const n of [4, 5, 6]) if (itens[n]) y = parte(y, itens[n]);
+  y = faixa(y, "NOSSA VIDA CRISTÃ", COR.vida);
+  if (sem.cantico_meio) txt(X_TXT, y + 10.7, `Cântico ${sem.cantico_meio}`);
+  y += ROW;
+  for (const n of [7, 8]) if (itens[n]) y = parte(y, itens[n]);
+
+  let b = base1(y);
+  txt(X_TXT, b, `Comentários finais (${sem.min_finais} min)`);
+  rotulo(X_LAB, b, "Presidente:"); nome("pres_fim", X_VAL, b);
+  y += ROW; b = base1(y);
+  if (sem.cantico_final) txt(X_TXT, b, `Cântico ${sem.cantico_final}`);
+  rotulo(X_LAB, b, "Oração:"); nome("orac_fim", X_VAL, b);
+  y += 2 * ROW;
+
+  txt(X_CENTRO, base1(y, ROW, FS_FDS), "REUNIÃO DO FIM DE SEMANA", true, FS_FDS, PRETO, "c");
+  y += ROW; b = base1(y);
+  txt(X_TXT, b, "SEMANA", true);
+  txt(X(680) - P.medir(datas, true, FS), b, datas, true);
+  rotulo(X_N1R, b, "Presidente:", FS_PRES_FDS, "r"); nome("fds_pres", X_VAL, b);
+  y += ROW;
+
+  y = faixa(y, "DISCURSO PÚBLICO", COR.discurso);
+  rotulo(X_TEMA_LAB, base1(y, 2 * ROW), "Tema:", FS, "c");
+  bloco(y, 2 * ROW, quebra(nomes.disc_tema || "", true, FS, TEMA_W), X_TEMA_C);
+  bloco(y, 2 * ROW, ["Orador /", "Congregação", ":"], X_ORAD_C, { cor: CINZA });
+  bloco(y, 2 * ROW, [nomes.disc_orad || ""], X_ORAD_VAL);
+  y += 2 * ROW;
+
+  y = faixa(y, "ESTUDO DE A SENTINELA", COR.sentinela);
+  bloco(y, 2 * ROW, [nomes.sent_tema || ""], X_TXT, { al: "l" });
+  rotulo(X_LAB, base1(y), "Dirigente:"); nome("sent_dir", X_VAL, base1(y));
+  rotulo(X_LAB, base1(y + ROW), "Leitor:"); nome("sent_leit", X_VAL, base1(y + ROW));
+  y += 2 * ROW;
+
+  y = faixa(y, "ORADOR ENVIADO", COR.orador);
+  rotulo(X_TEMA_LAB, base1(y, 2 * ROW), "Tema:", FS, "c");
+  bloco(y, 2 * ROW, quebra(nomes.env_tema || "", true, FS, TEMA_W), X_TEMA_C);
+  bloco(y, 2 * ROW, ["Orador:", "Congregação", ":"], X_ORAD_L, { cor: CINZA, al: "l", offs: [10.0, 20.4, 29.7] });
+  bloco(y, 2 * ROW, [nomes.env_orad || ""], X_ORAD_VAL);
+  y += 2 * ROW;
+  return y;
+}
+
+function paraPdf(doc) {
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  return {
+    medir: (s, bold, tam) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(tam); return doc.getTextWidth(s); },
+    txt: (x, y, s, bold, tam, cor, al) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(tam); doc.setTextColor(...hex(cor)); doc.text(s, x, y, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); },
+    rect: (x, y, w, h, cor) => { doc.setFillColor(...hex(cor)); doc.rect(x, y, w, h, "F"); },
+  };
+}
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function paraSvg(medirDoc) {
+  const partes = [];
+  return {
+    partes,
+    medir: medirDoc,
+    txt: (x, y, s, bold, tam, cor, al) => partes.push(`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${tam}" font-weight="${bold ? 700 : 400}" fill="${cor}" text-anchor="${al === "r" ? "end" : al === "c" ? "middle" : "start"}" xml:space="preserve">${esc(s)}</text>`),
+    rect: (x, y, w, h, cor) => partes.push(`<rect x="${x}" y="${y.toFixed(2)}" width="${w}" height="${h}" fill="${cor}"/>`),
+    svg(w = 595.28, h = 841.89) { return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" font-family="Helvetica,Arial,'Liberation Sans',sans-serif"><rect width="${w}" height="${h}" fill="#fff"/>${partes.join("")}</svg>`; },
+  };
+}
+
+return { desenharFolha, paraPdf, paraSvg, CONGREGACAO };
+})();
+
+const I = (() => {// Tabela "Programação indicadores e microfones": leitura do PDF e desenho.
+const T0 = 82.6, PITCH = 23.55, C_IND = 183.2, C_MIC = 336.0, C_PAL = 499.0, C_MEIO = 346.5, X_MES = 27.35;
+const MES_NOME = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+const TITULO = "PROGRAMAÇÃO INDICADORES e MICROFONES";
+const COR = { corpo: "#D9E2F3", cab: "#B4C6E7", titulo: "#8EAADB", amarelo: "#FFFF00", linha: "#000000", texto: "#000000" };
+
+function lerIndicadores(pag) {
+  const topo = pag.view[3];
+  const its = pag.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], w: i.width, y: topo - i.transform[5] }));
+  const cx = i => i.x + i.w / 2;
+  const datas = its.filter(i => /^\d{2}\/\d{2}\/\d{4}$/.test(i.s));
+  if (!datas.length) throw new Error("Não encontrei datas no formato 00/00/0000.");
+  const semanas = datas.map(d => ({ y: d.y, data: d.s })).sort((a, b) => a.y - b.y)
+    .map(d => ({ data: d.data, m: Math.round((d.y - 2.95 - T0 - PITCH) / (2 * PITCH)), assembleia: "", linhas: [0, 1].map(() => ({ l: [], mic: "", palco: "" })) }));
+  const titulo = its.find(i => /PROGRAMA/i.test(i.s));
+  for (const i of its) {
+    if (i.y < T0 + 3 || cx(i) < 115 || /PROGRAMA/i.test(i.s)) continue;
+    if (/ASSEMBLEIA/i.test(i.s)) { const w = semanas.find(w => w.m === Math.round((i.y - 4.3 - T0 - PITCH) / (2 * PITCH))); if (w) w.assembleia = i.s; continue; }
+    const k = Math.round((i.y - 2.85 - T0) / PITCH - 0.5), w = semanas.find(w => w.m === Math.floor(k / 2));
+    if (!w) continue;
+    const r = w.linhas[k - 2 * w.m]; if (!r) continue;
+    const c = cx(i);
+    if (c < 250) r.l.push(i); else if (c < 420) r.mic = i.s; else r.palco = i.s;
+  }
+  return { titulo: titulo ? titulo.s : TITULO, semanas: semanas.map(w => ({ data: w.data, assembleia: w.assembleia,
+    linhas: w.linhas.map(r => { const l = r.l.sort((a, b) => a.y - b.y).map(x => x.s); return { i1: (l[0] || "").replace(/\s*\/\s*$/, ""), i2: l[1] || "", mic: r.mic, palco: r.palco }; }) })) };
+}
+
+function desenharIndicadores(dado, P) {
+  const semanas = dado.semanas, R = 2 * semanas.length;
+  const pitch = R > 32 ? (835.25 - T0) / R : PITCH, fim = T0 + pitch * R;
+  const linha = (x0, x1, yc) => P.rect(x0, yc - 0.75, x1 - x0, 1.5, COR.linha);
+  P.rect(14.6, 6.1, 565.7, 38.4, COR.titulo);
+  P.rect(14.6, 44.4, 565.7, 38.3, COR.cab);
+  P.rect(14.6, 82.6, 565.7, fim + 0.75 - 82.6, COR.corpo);
+  P.txt(297.65, 30.4, dado.titulo, true, 16.2, COR.texto, "c");
+  const cab = [[27.65, "MÊS"], [76.5, "SEMANA"], [183.35, "INDICADORES"], [321.8, "MICROFONES VOLANTES"]];
+  cab.forEach(([x, s]) => P.txt(x, 67.3, s, true, 10.6, COR.texto, "c"));
+  P.txt(498.6, 60.8, "MICROFONES VOLANTES", true, 10.6, COR.texto, "c"); P.txt(498.7, 74.0, "DO PALCO", true, 10.6, COR.texto, "c");
+
+  const mesDe = w => +w.data.slice(3, 5);
+  semanas.forEach((w, m) => { if (w.assembleia) P.rect(40.3, T0 + 2 * m * pitch, 540, 2 * pitch + 0.75, COR.amarelo); });
+  linha(15.0, 581.0, 5.7); P.rect(13.4, 4.9, 1.6, fim + 0.75 + 0.75 - 4.9, COR.linha); P.rect(579.5, 4.9, 1.5, fim + 1.5 - 4.9, COR.linha);
+  linha(15.0, 581.0, 44.45); linha(15.0, 581.0, 82.6);
+  P.rect(39.6, 45.2, 1.6, 36.6, COR.linha);
+  P.rect(39.6, 83.4, 1.6, fim - 83.4 + 0.75, COR.linha);
+  semanas.forEach((w, m) => {
+    const y = T0 + 2 * m * pitch, y2 = y + pitch;
+    P.rect(111.5, y + 0.75, 1.5, 2 * pitch - 0.75, COR.linha);
+    if (!w.assembleia && m >= 0) linha(113.0, 581.0, y2);
+    if (m > 0) { const novoMes = mesDe(w) !== mesDe(semanas[m - 1]); linha(novoMes ? 15.0 : 39.6, 581.0, y); }
+  });
+  linha(15.0, 581.0, fim);
+
+  semanas.forEach((w, m) => {
+    const y = T0 + 2 * m * pitch, centro = y + pitch;
+    P.txt(76.65, centro + 2.95, w.data, true, 9.7, COR.texto, "c");
+    if (w.assembleia) { P.txt(C_MEIO, centro + 4.3, w.assembleia, true, 13.0, COR.texto, "c"); return; }
+    w.linhas.forEach((r, j) => {
+      const c = y + pitch * (j + 0.5), b = c + 2.85;
+      if (r.i2) { P.txt(C_IND, b - 5.2 + 0.2, (r.i1 || "") + " /", true, 8.2, COR.texto, "c"); P.txt(C_IND, b + 5.2 + 0.2, r.i2, true, 8.2, COR.texto, "c"); }
+      else P.txt(C_IND, b, r.i1 || "", true, 8.2, COR.texto, "c");
+      P.txt(C_MIC, b, r.mic || "", true, 8.2, COR.texto, "c");
+      P.txt(C_PAL, b, r.palco || "", true, 8.2, COR.texto, "c");
+    });
+  });
+  let ini = 0;
+  for (let m = 1; m <= semanas.length; m++) {
+    if (m === semanas.length || mesDe(semanas[m]) !== mesDe(semanas[ini])) {
+      const nome = MES_NOME[mesDe(semanas[ini]) - 1] || "", topo = T0 + 2 * ini * pitch, base = T0 + 2 * m * pitch;
+      const meio = (topo + base) / 2, n = nome.length;
+      [...nome].forEach((ch, q) => P.txt(X_MES, meio + 3.55 + (q - (n - 1) / 2) * 14.4, ch, true, 11.4, COR.texto, "c"));
+      ini = m;
+    }
+  }
+  return fim;
+}
+
+return { lerIndicadores, desenharIndicadores, TITULO };
+})();
+
+return { ...E, ...D, ...Fo, ...I };
+})();

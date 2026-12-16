@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quadro de avisos</title>
+<meta name="description" content="Monta as folhas semanais do quadro de avisos e a programação de indicadores e microfones a partir dos PDFs. Funciona offline.">
+<meta name="theme-color" content="#2a8587">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quadro">
+<style>
+:root{--bg:#f4f3ef;--card:#fff;--tx:#1b232e;--mut:#667085;--bd:#d9d7cf;--ac:#2a8587;--acx:#fff;--field:#f7f6f2;--ok:#2f7d4f;--err:#b42318;--am:#d9a900;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#13171c;--card:#1c2229;--tx:#e8ecf1;--mut:#9aa5b4;--bd:#2e3742;--ac:#4cb8bb;--acx:#0d1a1b;--field:#161b21;--ok:#5cc58a;--err:#f08a7e;--am:#e3c040;color-scheme:dark}}
+#pI{--ac:#2f5fa8;--acx:#fff}
+@media(prefers-color-scheme:dark){#pI{--ac:#7aa6e8;--acx:#0d1520}}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.45 var(--font);overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--ac);color:var(--acx);border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font-weight:600}
+button.s{background:transparent;color:var(--tx);border:1px solid var(--bd);font-weight:400}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+[hidden]{display:none!important}
+
+/* barra do app: nome + troca de seção */
+.app{position:sticky;top:0;z-index:6;background:var(--card);border-bottom:1px solid var(--bd);padding:calc(8px + env(safe-area-inset-top)) 16px 8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.app b{font-size:17px}
+.seg{display:flex;background:var(--field);border:1px solid var(--bd);border-radius:8px;padding:3px;gap:3px}
+.seg button{background:transparent;color:var(--tx);font-weight:500;padding:6px 14px;border-radius:6px}
+.seg button.on{background:#2a8587;color:#fff;font-weight:700}
+.seg button.on[data-p="indicadores"]{background:#2f5fa8}
+#instalar{margin-left:auto}
+#offline{font-size:12px;color:var(--mut)}
+
+/* cabeçalho de cada seção */
+.top{background:var(--card);border-bottom:1px solid var(--bd);padding:12px 16px;display:grid;gap:10px}
+.top summary{cursor:pointer;font-weight:600;font-size:15px}
+.top details>div{display:grid;gap:10px;margin-top:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.slot{position:relative;background:var(--field);border:1px dashed var(--bd);border-radius:6px;padding:7px 11px;cursor:pointer;font-size:14px}
+.slot.ok{border:1px solid var(--ok)}.slot input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.slot small{color:var(--mut);display:block}.slot.ok small{color:var(--ok)}
+.cfg label{font-size:12px;color:var(--mut);display:flex;gap:6px;align-items:center}
+.cfg input,.ti{background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:5px 7px}
+.msg{min-height:20px;font-size:14px;color:var(--mut)}.msg.err{color:var(--err)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 4px}
+.tabs button{background:var(--card);color:var(--tx);border:1px solid var(--bd);font-weight:400}
+.tabs button.on{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weight:600}
+.tabs button.avi:not(.on)::after{content:" •";color:#bf8f00}
+
+/* corpo: formulário + prévia */
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:6px 16px 28px;align-items:start}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.card h3{margin:0 0 4px;font-size:14px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
+.card input[type=text],.card input:not([type]),.card textarea{width:100%;background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:5px 7px}
+.card textarea{resize:vertical;min-height:56px}
+.aviso{background:var(--field);border-left:4px solid #bf8f00;border-radius:4px;padding:8px 10px;margin-bottom:10px;font-size:14px}
+.vazio{background:var(--card);border:1px dashed var(--bd);border-radius:8px;padding:18px 16px;color:var(--mut)}
+.vazio b{color:var(--tx)}
+.prev{position:sticky;top:64px}.prev svg{display:block;width:100%;height:auto;border:1px solid var(--bd);border-radius:4px;background:#fff}
+.mes{font-weight:700;letter-spacing:.06em;font-size:12px;color:var(--mut);margin:10px 0 6px}
+.card.am{border-left:5px solid var(--am)}
+.cab{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.card .cab input[type=text]{width:118px}
+.lin{margin-top:6px;font-size:12px;color:var(--mut)}
+.chk{font-size:13px;display:flex;gap:5px;align-items:center;color:var(--tx)}
+.rm{margin-left:auto;padding:3px 9px;font-size:13px}
+.mbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--bd);padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}
+.mbar button{flex:1 1 0;min-height:46px;padding:6px 8px;font-size:15px}
+@media(max-width:880px){
+ main{grid-template-columns:minmax(0,1fr);padding:6px 12px 20px}
+ body{padding-bottom:80px}
+ .app{padding-left:12px;padding-right:12px}
+ .seg{flex:1}.seg button{flex:1;min-height:40px}
+ .card input,.card textarea,.cfg input,.ti{font-size:16px!important;padding:9px 10px!important}
+ .card .cab input[type=text]{width:130px}
+ .chk input{width:20px;height:20px}
+ button,.slot{min-height:44px}
+ .top{padding:10px 12px}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:10px 12px 6px}
+ .tabs button{flex:0 0 auto;padding:10px 14px;white-space:nowrap}
+ .prev{position:static}
+ .painel:not(.verPrev) .prev{display:none}
+ .painel.verPrev .form{display:none}
+ .mbar{display:flex}
+ .hideM{display:none}
+}
+@media(max-width:560px){.g2,.g3{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.app>b{display:none}}
+</style>
+</head>
+<body>
+<header class="app">
+ <b>Quadro de avisos</b>
+ <nav class="seg" aria-label="Seção">
+  <button data-p="folhas" onclick="App.aba('folhas')">Folhas</button>
+  <button data-p="indicadores" onclick="App.aba('indicadores')">Indicadores</button>
+ </nav>
+ <span id="offline"></span>
+ <button id="instalar" class="s" hidden onclick="App.instalar()">Instalar</button>
+</header>
+
+<!-- ================= FOLHAS ================= -->
+<section class="painel" id="pF" aria-label="Folhas do quadro">
+ <div class="top">
+  <details id="f_det"><summary>Arquivos e opções</summary><div>
+   <div class="row" id="f_slots"></div>
+   <div class="row cfg">
+    <label>Ano <input id="f_ano" type="number" inputmode="numeric" style="width:84px"></label>
+    <label>Congregação <input id="f_cong" style="width:min(340px,72vw)"></label>
+    <button id="f_ler" onclick="FL.lerPdfs()">Ler PDFs</button>
+   </div>
+   <div class="row">
+    <button class="s" onclick="FL.salvarProjeto()">Salvar projeto</button>
+    <label class="s slot" style="padding:6px 12px">Abrir projeto<input type="file" accept=".json,application/json" onchange="FL.abrirProjeto(this.files[0]);this.value=''"></label>
+    <button class="s" onclick="FL.limpar()">Limpar tudo</button>
+    <span style="flex:1"></span>
+    <button class="s hideM" onclick="FL.baixar(false)">PDF desta semana</button>
+    <button class="hideM" onclick="FL.baixar(true)">PDF de todas</button>
+   </div>
+  </div></details>
+  <div class="msg" id="f_msg" role="status"></div>
+ </div>
+ <nav class="tabs" id="f_tabs" aria-label="Semanas"></nav>
+ <main><section class="form" id="f_form" aria-label="Campos da semana"></section><section class="prev" id="f_prev" aria-label="Prévia da folha"></section></main>
+ <nav class="mbar" aria-label="Ações"><button class="mE" onclick="FL.modo(false)">Editar</button><button class="mP s" onclick="FL.modo(true)">Prévia</button><button class="s" onclick="FL.baixar(false)">PDF semana</button><button class="s" onclick="FL.baixar(true)">PDF todas</button></nav>
+</section>
+
+<!-- ================= INDICADORES ================= -->
+<section class="painel" id="pI" aria-label="Indicadores e microfones" hidden>
+ <div class="top">
+  <details id="i_det"><summary>Arquivos e opções</summary><div>
+   <div class="row">
+    <label class="slot" id="i_s">Programação em PDF<small id="i_n">escolher PDF</small><input type="file" accept="application/pdf,.pdf" onchange="IN.escolher(this.files[0])"></label>
+    <button id="i_ler" onclick="IN.lerPdf()">Ler PDF</button>
+   </div>
+   <div class="row cfg"><label>Título <input class="ti" id="i_titulo" style="width:min(380px,78vw)" oninput="IN.setTitulo(this.value)"></label></div>
+   <div class="row">
+    <button class="s" onclick="IN.salvarProjeto()">Salvar projeto</button>
+    <label class="s slot" style="padding:6px 12px">Abrir projeto<input type="file" accept=".json,application/json" onchange="IN.abrirProjeto(this.files[0]);this.value=''"></label>
+    <button class="s" onclick="IN.limpar()">Limpar tudo</button>
+    <span style="flex:1"></span>
+    <button class="hideM" onclick="IN.baixar()">Baixar PDF</button>
+   </div>
+  </div></details>
+  <div class="row"><button class="s" onclick="IN.addSemana()">Adicionar semana</button></div>
+  <div class="msg" id="i_msg" role="status"></div>
+ </div>
+ <main><section class="form" id="i_form" aria-label="Semanas"></section><section class="prev" id="i_prev" aria-label="Prévia"></section></main>
+ <nav class="mbar" aria-label="Ações"><button class="mE" onclick="IN.modo(false)">Editar</button><button class="mP s" onclick="IN.modo(true)">Prévia</button><button class="s" onclick="IN.baixar()">Baixar PDF</button></nav>
+</section>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="lib.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const ler = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+/* ---------- comum ---------- */
+const App = {
+  async paginas(file) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
+    const r = [];
+    for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); r.push({ view: pg.view, items: (await pg.getTextContent()).items }); }
+    return r;
+  },
+  // No celular abre o menu de compartilhar (WhatsApp, Drive, Salvar em Arquivos); no PC baixa direto.
+  async salvarArquivo(nome, blob, msg) {
+    const toque = matchMedia("(pointer:coarse)").matches;
+    try {
+      const f = new File([blob], nome, { type: blob.type });
+      if (toque && navigator.canShare && navigator.canShare({ files: [f] })) {
+        await navigator.share({ files: [f], title: nome }); msg("Arquivo pronto: " + nome); return;
+      }
+    } catch (e) { if (e && e.name === "AbortError") { msg("Cancelado."); return; } }
+    const u = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    msg("Arquivo salvo: " + nome);
+  },
+  aba(p) {
+    if (p !== "indicadores") p = "folhas";
+    $("pF").hidden = p !== "folhas"; $("pI").hidden = p !== "indicadores";
+    document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+    document.querySelector('meta[name=theme-color]').content = p === "folhas" ? "#2a8587" : "#2f5fa8";
+    if (location.hash !== "#" + p) history.replaceState(null, "", "#" + p);
+    gravar("quadro_aba", p);
+    (p === "folhas" ? FL : IN).previa();
+  },
+  modo(painel, p) {
+    painel.classList.toggle("verPrev", p);
+    painel.querySelector(".mE").classList.toggle("s", p); painel.querySelector(".mP").classList.toggle("s", !p);
+    window.scrollTo(0, 0);
+  },
+  _prompt: null,
+  instalar() { if (App._prompt) { App._prompt.prompt(); App._prompt = null; $("instalar").hidden = true; } },
+};
+const medidor = (() => { let d = null; return (s, b, t) => { d = d || new window.jspdf.jsPDF({ unit: "pt", format: "a4" }); d.setFont("helvetica", b ? "bold" : "normal"); d.setFontSize(t); return d.getTextWidth(s); }; })();
+
+/* ---------- FOLHAS ---------- */
+const FL = (() => {
+  const ROTULO = { apostila: "Apostila (mwb)", designacoes: "Designações do meio de semana", fim_de_semana: "Fim de semana", escala: "Escala de leitores" };
+  const arquivos = {};
+  let F = [], cur = 0;
+  const msg = (t, e) => { $("f_msg").textContent = t || ""; $("f_msg").className = "msg" + (e ? " err" : ""); };
+
+  $("f_slots").innerHTML = Object.entries(ROTULO).map(([k, v]) => `<label class="slot" id="f_s_${k}">${v}<small id="f_n_${k}">escolher PDF</small><input type="file" accept="application/pdf,.pdf" onchange="FL.escolher('${k}', this.files[0])"></label>`).join("");
+  function escolher(k, f) {
+    if (!f) return; arquivos[k] = f; $("f_s_" + k).classList.add("ok"); $("f_n_" + k).textContent = f.name;
+    if (k === "apostila") { const m = f.name.match(/(\d{4})\d{2}/); if (m) $("f_ano").value = m[1]; }
+  }
+  async function lerPdfs() {
+    if (!arquivos.apostila) { msg("Escolha primeiro a apostila (mwb).", 1); return; }
+    $("f_ler").disabled = true; msg("Lendo os PDFs…");
+    try {
+      const sems = Lib.extrairSemanas(await App.paginas(arquivos.apostila));
+      if (!sems.length) throw new Error("Não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
+      const t = async k => arquivos[k] ? Lib.textoLayout(await App.paginas(arquivos[k])) : null;
+      const D = new Lib.Designacoes(+$("f_ano").value, { designacoes: await t("designacoes"), fimDeSemana: await t("fim_de_semana"), escala: await t("escala") });
+      F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0;
+      msg(`${F.length} semanas lidas. Confira e edite o que precisar.`); desenhar(); guardar();
+      if (innerWidth <= 880) $("f_det").open = false;
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
+    $("f_ler").disabled = false;
+  }
+
+  function setP(path, v, area) { let o = F[cur]; const p = path.split("."); for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = area ? v.split("\n") : v; previa(); guardar(); }
+  const campo = (rot, path, val, area) => `<div><label class="f">${rot}${area ? "" : `<input value="${esc(val)}" oninput="FL.setP('${path}',this.value)">`}</label>${area ? `<textarea aria-label="${rot}" oninput="FL.setP('${path}',this.value,1)">${esc(val)}</textarea>` : ""}</div>`;
+  const N = (k, l) => campo(l, "nomes." + k, F[cur].nomes[k]);
+  function ir(i) { cur = i; desenhar(); }
+  function desenhar() {
+    $("f_tabs").innerHTML = F.map((f, i) => `<button class="${i == cur ? "on" : ""}${f.nomes.assembleia ? " avi" : ""}" onclick="FL.ir(${i})">${esc(f.sem.datas.replace(/ DE /g, " ").toLowerCase())}</button>`).join("");
+    if (!F.length) {
+      $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha a apostila (e os PDFs de nomes, se tiver) e toque em <b>Ler PDFs</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
+      $("f_prev").innerHTML = ""; $("f_det").open = true; return;
+    }
+    const s = F[cur].sem, n = F[cur].nomes; let h = "";
+    if (n.assembleia) h += `<div class="aviso">Assembleia nesta semana: ${esc(n.assembleia)}. A folha sai com o conteúdo da apostila; preencha o que precisar.</div>`;
+    h += `<div class="card"><h3>Cabeçalho</h3><div class="g3">${campo("Datas", "sem.datas", s.datas)}${campo("Leitura", "sem.leitura", s.leitura)}${campo("Cântico inicial", "sem.cantico_inicial", s.cantico_inicial)}</div>
+    <div class="g3">${campo("Cântico do meio", "sem.cantico_meio", s.cantico_meio)}${campo("Cântico final", "sem.cantico_final", s.cantico_final)}${campo("Min. iniciais", "sem.min_iniciais", s.min_iniciais)}</div>
+    <div class="g2">${N("pres", "Presidente")}${N("orac", "Oração inicial")}</div></div>`;
+    s.itens.forEach((it, i) => {
+      const p = `sem.itens.${i}.`; let ns = "";
+      if ([4, 5, 6].includes(it.num)) ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante)")}</div>`;
+      else if (it.num == 8) ns = `<div class="g2">${N("dir", "Dirigente")}${N("leit", "Leitor")}</div>`;
+      else ns = N("n" + it.num, "Nome");
+      h += `<div class="card"><h3>Parte ${it.num}</h3><div class="g3">${campo("Título", p + "titulo", it.titulo)}${campo("Minutos", p + "minutos", it.minutos)}${campo("Etiqueta", p + "tag", it.tag)}</div>${campo("Descrição (um parágrafo por linha)", p + "paragrafos", (it.paragrafos || []).join("\n"), 1)}${ns}</div>`;
+    });
+    h += `<div class="card"><h3>Final da reunião</h3><div class="g2">${N("pres_fim", "Presidente")}${N("orac_fim", "Oração final")}</div></div>
+    <div class="card"><h3>Fim de semana</h3>${N("fds_pres", "Presidente")}<div class="g2">${N("disc_tema", "Discurso: tema")}${N("disc_orad", "Discurso: orador / congregação")}</div>
+    <div class="g2">${N("sent_tema", "Sentinela: tema")}${N("sent_dir", "Sentinela: dirigente")}</div>${N("sent_leit", "Sentinela: leitor")}
+    <div class="g2">${N("env_tema", "Orador enviado: tema")}${N("env_orad", "Orador enviado: orador / congregação")}</div></div>`;
+    $("f_form").innerHTML = h; previa();
+  }
+  let pt;
+  function previa() {
+    clearTimeout(pt); pt = setTimeout(() => {
+      if (!F.length || $("pF").hidden) return;
+      const P = Lib.paraSvg(medidor); Lib.desenharFolha(norm(F[cur]).sem, F[cur].nomes, $("f_cong").value, P); $("f_prev").innerHTML = P.svg();
+    }, 120);
+  }
+  function norm(f) { const c = JSON.parse(JSON.stringify(f)); c.sem.itens.forEach(i => { i.paragrafos = (i.paragrafos || []).filter(p => String(p).trim()); }); return c; }
+
+  async function baixar(todas) {
+    if (!F.length) { msg("Ainda não há semanas para gerar.", 1); return; }
+    const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" }); const P = Lib.paraPdf(doc);
+    (todas ? F : [F[cur]]).forEach((f, i) => { if (i) doc.addPage(); const c = norm(f); Lib.desenharFolha(c.sem, c.nomes, $("f_cong").value, P); });
+    doc.setProperties({ title: "Reuniões da semana" });
+    await App.salvarArquivo(todas ? "folhas_do_quadro.pdf" : "folha_" + F[cur].sem.datas.replace(/\W+/g, "_").toLowerCase() + ".pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
+  }
+  const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, ano: $("f_ano").value })], { type: "application/json" }), msg);
+  async function abrirProjeto(f) {
+    if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if (j.ano) $("f_ano").value = j.ano; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    catch (e) { msg("Esse arquivo não é um projeto das folhas.", 1); }
+  }
+  function limpar() { if (!confirm("Apagar todas as semanas das folhas neste aparelho?")) return; F = []; cur = 0; guardar(); desenhar(); msg(""); }
+  function guardar() { gravar("quadro_v1", { F, cong: $("f_cong").value, ano: $("f_ano").value }); }
+
+  $("f_cong").value = Lib.CONGREGACAO; $("f_ano").value = new Date().getFullYear();
+  const s = ler("quadro_v1");
+  if (s) { if (Array.isArray(s.F)) F = s.F; if (s.cong) $("f_cong").value = s.cong; if (s.ano) $("f_ano").value = s.ano; }
+  if (F.length && innerWidth > 880) $("f_det").open = true;
+  $("f_cong").addEventListener("input", () => { previa(); guardar(); });
+  $("f_ano").addEventListener("input", guardar);
+  desenhar();
+  return { escolher, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+})();
+
+/* ---------- INDICADORES ---------- */
+const IN = (() => {
+  const NOMES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+  let D = { titulo: Lib.TITULO, semanas: [] }, arq = null;
+  const msg = (t, e) => { $("i_msg").textContent = t || ""; $("i_msg").className = "msg" + (e ? " err" : ""); };
+  const mesDe = w => +String(w.data).slice(3, 5);
+  const iguais = w => JSON.stringify(w.linhas[0]) === JSON.stringify(w.linhas[1]);
+
+  function escolher(f) { if (!f) return; arq = f; $("i_s").classList.add("ok"); $("i_n").textContent = f.name; }
+  async function lerPdf() {
+    if (!arq) { msg("Escolha primeiro o PDF da programação.", 1); return; }
+    $("i_ler").disabled = true; msg("Lendo o PDF…");
+    try {
+      const [pg] = await App.paginas(arq);
+      D = Lib.lerIndicadores(pg); D.semanas.forEach(w => { w.sep = !iguais(w); });
+      msg(`${D.semanas.length} semanas lidas. Confira e edite o que precisar.`); desenhar(); guardar();
+      if (innerWidth <= 880) $("i_det").open = false;
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
+    $("i_ler").disabled = false;
+  }
+
+  function set(m, j, k, v) { const w = D.semanas[m]; w.linhas[j][k] = v; if (j === 0 && !w.sep) w.linhas[1][k] = v; previa(); guardar(); }
+  function setData(m, v) { const w = D.semanas[m], mes = mesDe(w); w.data = v; if (mesDe(w) !== mes) desenhar(); else previa(); guardar(); }
+  function setAss(m, on) { const w = D.semanas[m]; w.assembleia = on ? (w.assembleia || "ASSEMBLEIA DE CIRCUITO") : ""; desenhar(); guardar(); }
+  function setAssTxt(m, v) { D.semanas[m].assembleia = v; previa(); guardar(); }
+  function setSep(m, on) { const w = D.semanas[m]; w.sep = on; if (!on) w.linhas[1] = { ...w.linhas[0] }; desenhar(); guardar(); }
+  function setTitulo(v) { D.titulo = v; previa(); guardar(); }
+  function remover(m) { if (!confirm("Remover a semana " + (D.semanas[m].data || "") + "?")) return; D.semanas.splice(m, 1); desenhar(); guardar(); }
+  function addSemana() {
+    const u = D.semanas[D.semanas.length - 1]; let data = "";
+    if (u && /^\d{2}\/\d{2}\/\d{4}$/.test(u.data)) { const [d, mo, a] = u.data.split("/").map(Number), t = new Date(Date.UTC(a, mo - 1, d + 7)); data = [t.getUTCDate(), t.getUTCMonth() + 1, t.getUTCFullYear()].map((x, i) => String(x).padStart(i < 2 ? 2 : 4, "0")).join("/"); }
+    const vazio = () => ({ i1: "", i2: "", mic: "", palco: "" });
+    D.semanas.push({ data, assembleia: "", sep: false, linhas: [vazio(), vazio()] }); desenhar(); guardar();
+  }
+  const fl = (rot, m, j, k, v) => `<div><label class="f">${rot}<input type="text" value="${esc(v)}" oninput="IN.set(${m},${j},'${k}',this.value)"></label></div>`;
+  function desenhar() {
+    $("i_titulo").value = D.titulo;
+    if (!D.semanas.length) {
+      $("i_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF da programação e toque em <b>Ler PDF</b>. Ou use <b>Adicionar semana</b> para montar do zero, ou <b>Abrir projeto</b>.</div>`;
+      $("i_prev").innerHTML = ""; $("i_det").open = true; return;
+    }
+    let h = "", ant = null;
+    D.semanas.forEach((w, m) => {
+      const mes = mesDe(w); if (mes !== ant) { h += `<div class="mes">${NOMES[mes - 1] || "SEM MÊS"}</div>`; ant = mes; }
+      h += `<div class="card${w.assembleia ? " am" : ""}"><div class="cab"><input type="text" inputmode="numeric" value="${esc(w.data)}" aria-label="Data" placeholder="00/00/0000" oninput="IN.setData(${m},this.value)">
+       <label class="chk"><input type="checkbox" ${w.assembleia ? "checked" : ""} onchange="IN.setAss(${m},this.checked)"> Assembleia</label>
+       ${w.assembleia ? "" : `<label class="chk"><input type="checkbox" ${w.sep ? "checked" : ""} onchange="IN.setSep(${m},this.checked)"> Linhas diferentes</label>`}
+       <button class="s rm" onclick="IN.remover(${m})">Remover</button></div>`;
+      if (w.assembleia) h += `<label class="f">Texto<input type="text" value="${esc(w.assembleia)}" oninput="IN.setAssTxt(${m},this.value)"></label>`;
+      else (w.sep ? [0, 1] : [0]).forEach(j => {
+        const r = w.linhas[j];
+        h += `<div class="lin">${w.sep ? "Linha " + (j + 1) : "Linhas 1 e 2"}</div><div class="g4">${fl("Indicador 1", m, j, "i1", r.i1)}${fl("Indicador 2", m, j, "i2", r.i2)}${fl("Microfone volante", m, j, "mic", r.mic)}${fl("Mic. do palco", m, j, "palco", r.palco)}</div>`;
+      });
+      h += `</div>`;
+    });
+    $("i_form").innerHTML = h; previa();
+  }
+  let pt;
+  function previa() {
+    clearTimeout(pt); pt = setTimeout(() => {
+      if (!D.semanas.length || $("pI").hidden) return;
+      const P = Lib.paraSvg(() => 0); Lib.desenharIndicadores(D, P); $("i_prev").innerHTML = P.svg(595.32, 841.92);
+    }, 100);
+  }
+  async function baixar() {
+    if (!D.semanas.length) { msg("Ainda não há semanas para gerar.", 1); return; }
+    const doc = new window.jspdf.jsPDF({ unit: "pt", format: [595.32, 841.92] });
+    Lib.desenharIndicadores(D, Lib.paraPdf(doc)); doc.setProperties({ title: D.titulo });
+    await App.salvarArquivo("programacao_indicadores_microfones.pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
+  }
+  const salvarProjeto = () => App.salvarArquivo("projeto_indicadores.json", new Blob([JSON.stringify(D)], { type: "application/json" }), msg);
+  async function abrirProjeto(f) {
+    if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.semanas)) throw 0; D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    catch (e) { msg("Esse arquivo não é um projeto de indicadores.", 1); }
+  }
+  function limpar() { if (!confirm("Apagar todas as semanas dos indicadores neste aparelho?")) return; D = { titulo: Lib.TITULO, semanas: [] }; guardar(); desenhar(); msg(""); }
+  function guardar() { gravar("indicadores_v1", D); }
+
+  const s = ler("indicadores_v1");
+  if (s && Array.isArray(s.semanas)) D = s;
+  if (D.semanas.length && innerWidth > 880) $("i_det").open = true;
+  desenhar();
+  return { escolher, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
+})();
+
+/* ---------- início, instalação e offline ---------- */
+App.aba(location.hash.slice(1) || ler("quadro_aba") || "folhas");
+addEventListener("hashchange", () => App.aba(location.hash.slice(1)));
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); App._prompt = e; $("instalar").hidden = false; });
+addEventListener("appinstalled", () => { $("instalar").hidden = true; });
+const rede = () => { $("offline").textContent = navigator.onLine ? "" : "sem internet (funciona igual)"; };
+addEventListener("online", rede); addEventListener("offline", rede); rede();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW:", e));
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
+</body>
+</html>

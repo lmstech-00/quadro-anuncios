@@ -1,1 +1,9 @@
-# quadro-anuncios
+# Quadro de anúncios
+
+App (PWA) que monta as folhas semanais do quadro de avisos e a programação de indicadores e microfones a partir dos PDFs.
+
+- Funciona no celular e no PC, inclusive sem internet.
+- Instalar no celular: abra o link do site no Chrome (Android) e toque em **Instalar** / **Adicionar à tela inicial**; no iPhone, Safari > Compartilhar > **Adicionar à Tela de Início**.
+- Os dados ficam só no aparelho de quem usa (nada é enviado para o servidor). Para passar de um aparelho para outro, use **Salvar projeto** e **Abrir projeto**.
+
+Ao alterar qualquer arquivo, aumente `VERSAO` em `sw.js` para os aparelhos receberem a atualização.
