@@ -1,4 +1,4 @@
-# Quadro de anúncios
+# Editor do Quadro de Anúncios
 
 App (PWA) que monta as folhas semanais do quadro de avisos e a programação de indicadores e microfones a partir dos PDFs.
 

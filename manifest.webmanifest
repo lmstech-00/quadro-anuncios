@@ -1,5 +1,5 @@
 {
-  "name": "Quadro de avisos",
+  "name": "Editor do Quadro de Anúncios",
   "short_name": "Quadro",
   "description": "Folhas semanais do quadro de avisos e programação de indicadores e microfones.",
   "lang": "pt-BR",
@@ -11,12 +11,31 @@
   "background_color": "#f4f3ef",
   "theme_color": "#2a8587",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Folhas", "url": "./#folhas" },
-    { "name": "Indicadores", "url": "./#indicadores" }
+    {
+      "name": "Folhas",
+      "url": "./#folhas"
+    },
+    {
+      "name": "Indicadores",
+      "url": "./#indicadores"
+    }
   ]
 }
