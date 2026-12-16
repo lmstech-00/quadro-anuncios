@@ -112,7 +112,7 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
    <div class="row cfg">
     <label>Ano <input id="f_ano" type="number" inputmode="numeric" style="width:84px"></label>
     <label>Congregação <input id="f_cong" style="width:min(340px,72vw)"></label>
-    <button id="f_ler" onclick="FL.lerPdfs()">Ler PDFs</button>
+    <button id="f_ler" onclick="FL.lerPdfs()">Ler arquivos</button>
    </div>
    <div class="row">
     <button class="s" onclick="FL.salvarProjeto()">Salvar projeto</button>
@@ -135,8 +135,8 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
  <div class="top">
   <details id="i_det"><summary>Arquivos e opções</summary><div>
    <div class="row">
-    <label class="slot" id="i_s">Programação em PDF<small id="i_n">escolher PDF</small><input type="file" accept="application/pdf,.pdf" onchange="IN.escolher(this.files[0])"></label>
-    <button id="i_ler" onclick="IN.lerPdf()">Ler PDF</button>
+    <label class="slot" id="i_s">Programação<small id="i_n">PDF ou foto</small><input type="file" accept="application/pdf,.pdf,image/*" onchange="IN.escolher(this.files[0])"></label>
+    <button id="i_ler" onclick="IN.lerPdf()">Ler arquivo</button>
    </div>
    <div class="row cfg"><label>Título <input class="ti" id="i_titulo" style="width:min(380px,78vw)" oninput="IN.setTitulo(this.value)"></label></div>
    <div class="row">
@@ -156,6 +156,7 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
 
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/ocr/tesseract.min.js"></script>
 <script src="lib.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -164,13 +165,63 @@ const ler = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); }
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 /* ---------- comum ---------- */
+const ehPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 const App = {
-  async paginas(file) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
-    const r = [];
-    for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); r.push({ view: pg.view, items: (await pg.getTextContent()).items }); }
+  // Aceita um arquivo ou uma lista (PDFs e fotos misturados). Cada foto vira uma página.
+  async paginas(arqs, aviso = () => {}) {
+    const lista = Array.isArray(arqs) ? arqs : [arqs], r = [];
+    for (let i = 0; i < lista.length; i++) {
+      const f = lista[i];
+      if (ehPdf(f)) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), verbosity: 0 }).promise;
+        for (let p = 1; p <= doc.numPages; p++) { const pg = await doc.getPage(p); r.push({ view: pg.view, items: (await pg.getTextContent()).items }); }
+      } else {
+        const rot = lista.length > 1 ? `Lendo imagem ${i + 1} de ${lista.length}` : `Lendo ${f.name}`;
+        r.push(await App.ocr(f, pct => aviso(`${rot}… ${pct}%`)));
+      }
+    }
     return r;
+  },
+  _ocr: null, _prog: null,
+  async ocrWorker() {
+    if (!App._ocr) {
+      const base = new URL("vendor/ocr/", location.href).href;
+      App._ocr = Tesseract.createWorker("por", 1, {
+        workerPath: base + "worker.min.js", corePath: base, langPath: base, gzip: true, cacheMethod: "none",
+        logger: m => { if (m.status === "recognizing text" && App._prog) App._prog(Math.round(m.progress * 100)); },
+      }).catch(e => { App._ocr = null; throw e; });
+    }
+    return App._ocr;
+  },
+  // Foto -> página no mesmo formato do pdf.js (largura de uma folha A4 = 595 pt).
+  async ocr(file, prog) {
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch (e) { throw new Error(`não consegui abrir a imagem "${file.name}". Use JPG ou PNG.`); }
+    const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const cx = cv.getContext("2d"); cx.filter = "grayscale(1) contrast(1.35)"; cx.drawImage(bmp, 0, 0, W, H); bmp.close && bmp.close();
+    prog(0); App._prog = prog;
+    const w = await App.ocrWorker();
+    const { data } = await w.recognize(cv, {}, { blocks: true, text: false });
+    App._prog = null;
+    const s = 595.28 / W, Hpt = H * s, items = [];
+    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const ln of p.lines || []) {
+      const by = ln.baseline && isFinite(ln.baseline.y0) ? (ln.baseline.y0 + ln.baseline.y1) / 2 : ln.bbox.y1;
+      const base = Hpt - by * s, fs = Math.max(4, (ln.bbox.y1 - ln.bbox.y0) * s * 0.8);
+      // junta palavras próximas numa frase; distância grande = outra coluna
+      const limite = (ln.bbox.y1 - ln.bbox.y0) * s * 0.9; let fr = null;
+      const fecha = () => { if (fr) items.push({ str: fr.t, transform: [fs, 0, 0, fs, fr.x0, base], width: fr.x1 - fr.x0 }); fr = null; };
+      for (const wd of (ln.words || []).slice().sort((a, b) => a.bbox.x0 - b.bbox.x0)) {
+        const t = (wd.text || "").trim(); if (!t || wd.confidence < 25) continue;
+        const x0 = wd.bbox.x0 * s, x1 = wd.bbox.x1 * s;
+        if (fr && x0 - fr.x1 < limite) { fr.t += " " + t; fr.x1 = x1; } else { fecha(); fr = { t, x0, x1 }; }
+      }
+      fecha();
+    }
+    if (!items.length) throw new Error(`não encontrei texto na imagem "${file.name}". Tire a foto de frente, com boa luz e a folha inteira.`);
+    return { view: [0, 0, 595.28, Hpt], items };
   },
   // No celular abre o menu de compartilhar (WhatsApp, Drive, Salvar em Arquivos); no PC baixa direto.
   async salvarArquivo(nome, blob, msg) {
@@ -212,21 +263,23 @@ const FL = (() => {
   let F = [], cur = 0;
   const msg = (t, e) => { $("f_msg").textContent = t || ""; $("f_msg").className = "msg" + (e ? " err" : ""); };
 
-  $("f_slots").innerHTML = Object.entries(ROTULO).map(([k, v]) => `<label class="slot" id="f_s_${k}">${v}<small id="f_n_${k}">escolher PDF</small><input type="file" accept="application/pdf,.pdf" onchange="FL.escolher('${k}', this.files[0])"></label>`).join("");
-  function escolher(k, f) {
-    if (!f) return; arquivos[k] = f; $("f_s_" + k).classList.add("ok"); $("f_n_" + k).textContent = f.name;
-    if (k === "apostila") { const m = f.name.match(/(\d{4})\d{2}/); if (m) $("f_ano").value = m[1]; }
+  $("f_slots").innerHTML = Object.entries(ROTULO).map(([k, v]) => `<label class="slot" id="f_s_${k}">${v}<small id="f_n_${k}">PDF ou fotos</small><input type="file" multiple accept="application/pdf,.pdf,image/*" onchange="FL.escolher('${k}', [...this.files])"></label>`).join("");
+  function escolher(k, fs) {
+    if (!fs || !fs.length) return; arquivos[k] = fs; $("f_s_" + k).classList.add("ok");
+    $("f_n_" + k).textContent = fs.length > 1 ? `${fs.length} arquivos` : fs[0].name;
+    if (k === "apostila") { const m = fs[0].name.match(/(\d{4})\d{2}/); if (m) $("f_ano").value = m[1]; }
   }
   async function lerPdfs() {
     if (!arquivos.apostila) { msg("Escolha primeiro a apostila (mwb).", 1); return; }
     $("f_ler").disabled = true; msg("Lendo os PDFs…");
     try {
-      const sems = Lib.extrairSemanas(await App.paginas(arquivos.apostila));
-      if (!sems.length) throw new Error("Não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
-      const t = async k => arquivos[k] ? Lib.textoLayout(await App.paginas(arquivos[k])) : null;
+      const sems = Lib.extrairSemanas(await App.paginas(arquivos.apostila, t => msg("Apostila: " + t)));
+      if (!sems.length) throw new Error(arquivos.apostila.some(f => !ehPdf(f)) ? "não encontrei semanas nas fotos da apostila. Para a apostila, prefira o PDF (as fotos raramente ficam alinhadas o bastante)." : "não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
+      const t = async k => arquivos[k] ? Lib.textoLayout(await App.paginas(arquivos[k], x => msg(ROTULO[k] + ": " + x))) : null;
       const D = new Lib.Designacoes(+$("f_ano").value, { designacoes: await t("designacoes"), fimDeSemana: await t("fim_de_semana"), escala: await t("escala") });
       F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0;
-      msg(`${F.length} semanas lidas. Confira e edite o que precisar.`); desenhar(); guardar();
+      const foto = Object.values(arquivos).flat().some(f => !ehPdf(f));
+      msg(`${F.length} semanas lidas. ` + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar.")); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
     $("f_ler").disabled = false;
@@ -239,7 +292,7 @@ const FL = (() => {
   function desenhar() {
     $("f_tabs").innerHTML = F.map((f, i) => `<button class="${i == cur ? "on" : ""}${f.nomes.assembleia ? " avi" : ""}" onclick="FL.ir(${i})">${esc(f.sem.datas.replace(/ DE /g, " ").toLowerCase())}</button>`).join("");
     if (!F.length) {
-      $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha a apostila (e os PDFs de nomes, se tiver) e toque em <b>Ler PDFs</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
+      $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha a apostila e os documentos de nomes (PDF ou fotos) e toque em <b>Ler arquivos</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
       $("f_prev").innerHTML = ""; $("f_det").open = true; return;
     }
     const s = F[cur].sem, n = F[cur].nomes; let h = "";
@@ -305,12 +358,12 @@ const IN = (() => {
 
   function escolher(f) { if (!f) return; arq = f; $("i_s").classList.add("ok"); $("i_n").textContent = f.name; }
   async function lerPdf() {
-    if (!arq) { msg("Escolha primeiro o PDF da programação.", 1); return; }
-    $("i_ler").disabled = true; msg("Lendo o PDF…");
+    if (!arq) { msg("Escolha primeiro o PDF ou a foto da programação.", 1); return; }
+    $("i_ler").disabled = true; msg("Lendo…");
     try {
-      const [pg] = await App.paginas(arq);
+      const [pg] = await App.paginas(arq, t => msg(t));
       D = Lib.lerIndicadores(pg); D.semanas.forEach(w => { w.sep = !iguais(w); });
-      msg(`${D.semanas.length} semanas lidas. Confira e edite o que precisar.`); desenhar(); guardar();
+      msg(`${D.semanas.length} semanas lidas. ` + (ehPdf(arq) ? "Confira e edite o que precisar." : "Veio de foto: confira cada nome.")); desenhar(); guardar();
       if (innerWidth <= 880) $("i_det").open = false;
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
     $("i_ler").disabled = false;
@@ -333,7 +386,7 @@ const IN = (() => {
   function desenhar() {
     $("i_titulo").value = D.titulo;
     if (!D.semanas.length) {
-      $("i_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF da programação e toque em <b>Ler PDF</b>. Ou use <b>Adicionar semana</b> para montar do zero, ou <b>Abrir projeto</b>.</div>`;
+      $("i_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF ou a foto da programação e toque em <b>Ler arquivo</b>. Ou use <b>Adicionar semana</b> para montar do zero, ou <b>Abrir projeto</b>.</div>`;
       $("i_prev").innerHTML = ""; $("i_det").open = true; return;
     }
     let h = "", ant = null;
