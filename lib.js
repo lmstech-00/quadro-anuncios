@@ -343,7 +343,7 @@ class Designacoes {
   constructor(ano, { designacoes, fimDeSemana, escala } = {}) {
     this.ano = ano;
     [this.meio, this.assembleias] = designacoes ? leDesignacoes(designacoes) : [{}, new Set()];
-    this.fds = fimDeSemana ? leFimDeSemana(fimDeSemana, ano) : { receber: {}, enviar: {}, assembleia: {} };
+    this.fds = !fimDeSemana ? { receber: {}, enviar: {}, assembleia: {} } : typeof fimDeSemana === "string" ? leFimDeSemana(fimDeSemana, ano) : fimDeSemana;
     this.escala = escala ? leEscala(escala) : {};
   }
   daSemana(sem) {
@@ -362,9 +362,14 @@ class Designacoes {
     }
     for (const dt of dias) {
       const r = this.fds.receber[dt];
-      if (r) Object.assign(nomes, { disc_tema: r.tema, fds_pres: r.pres.toUpperCase(), disc_orad: [r.orador.toUpperCase(), r.cong.toUpperCase()].filter(Boolean).join(" / ") });
+      if (r) {
+        Object.assign(nomes, { disc_tema: r.tema || "", fds_pres: (r.pres || "").toUpperCase(), disc_orad: [(r.orador || "").toUpperCase(), (r.cong || "").toUpperCase()].filter(Boolean).join(" / ") });
+        if (r.sent_dir) nomes.sent_dir = r.sent_dir.toUpperCase();
+        if (r.sent_leit) nomes.sent_leit = r.sent_leit.toUpperCase();
+        if (r.sent_tema) nomes.sent_tema = r.sent_tema;
+      }
       const e = this.fds.enviar[dt];
-      if (e) Object.assign(nomes, { env_tema: e.tema, env_orad: [e.orador.toUpperCase(), e.cong.toUpperCase()].filter(Boolean).join(" / ") });
+      if (e) Object.assign(nomes, { env_tema: e.tema || "", env_orad: [(e.orador || "").toUpperCase(), (e.cong || "").toUpperCase()].filter(Boolean).join(" / ") });
       if (dt in this.fds.assembleia) nomes.assembleia = `${dt.slice(8)}/${dt.slice(5, 7)} — ${this.fds.assembleia[dt]}`;
     }
     if (chv in this.escala && !("assembleia" in nomes)) nomes.sent_leit = this.escala[chv];
@@ -373,7 +378,121 @@ class Designacoes {
   }
 }
 
-return { textoLayout, Designacoes };
+return { textoLayout, Designacoes, leFimDeSemana };
+})();
+
+const FDS = (() => {// Leitura genérica do PDF/foto do fim de semana: tabela com cabeçalho, fichas "Orador: …" ou colunas soltas.
+const sa = s => String(s || "").normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+const MES = { JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6, JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12 };
+const MES_RE = "JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ";
+const CAMPOS = [ // palavra no cabeçalho ou rótulo -> campo
+  [/^(DATA|DIA|DATAS|SEMANA|DOMINGO|SABADO|FIM DE SEMANA)$/, "data"],
+  [/TEMA|ASSUNTO|ESBOCO|TITULO|DISCURSO( PUBLICO)?$/, "tema"],
+  [/ORADOR|DISCURSANTE/, "orador"],
+  [/CONGREGA|^CONG\.?$|ORIGEM|DESTINO|LOCAL/, "cong"],
+  [/PRESIDENTE|PRESIDENCIA/, "pres"],
+  [/DIRIGENTE|CONDUTOR/, "sent_dir"],
+  [/LEITOR/, "sent_leit"],
+];
+const campoDe = n => { for (const [re, c] of CAMPOS) if (re.test(n)) return c; return null; };
+const vazioR = () => ({ tema: "", orador: "", cong: "", pres: "", sent_dir: "", sent_leit: "" });
+const iso = (a, m, d) => `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+function linhas(paginas) {
+  const out = []; let dy = 0;
+  for (const pag of paginas) {
+    const topo = pag.view[3];
+    const its = pag.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: topo - i.transform[5] + dy, w: i.width, fs: Math.abs(i.transform[3]) || 9 }));
+    its.sort((a, b) => a.y - b.y || a.x - b.x);
+    const ls = [];
+    for (const it of its) { const l = ls.find(l => Math.abs(l.y - it.y) < Math.max(1.5, 0.45 * it.fs)); if (l) l.its.push(it); else ls.push({ y: it.y, its: [it] }); }
+    for (const l of ls.sort((a, b) => a.y - b.y)) {
+      l.its.sort((a, b) => a.x - b.x); const fs = []; let f = null;
+      for (const it of l.its) {
+        if (f && it.x - f.x1 < Math.max(2.2, 0.55 * it.fs)) { f.t += (it.x - f.x1 < 0.12 * it.fs ? "" : " ") + it.s; f.x1 = it.x + it.w; }
+        else { if (f) fs.push(f); f = { t: it.s, x0: it.x, x1: it.x + it.w }; }
+      }
+      if (f) fs.push(f);
+      fs.forEach(f => { f.xc = (f.x0 + f.x1) / 2; f.n = sa(f.t); });
+      out.push({ y: l.y, fs, n: fs.map(f => f.n).join("  "), t: fs.map(f => f.t).join("  ") });
+    }
+    dy += topo + 50;
+  }
+  return out;
+}
+
+// acha uma data na linha; devolve {d, m, a|null, tira: regex do trecho}
+function achaData(n, mesCtx) {
+  let m = n.match(/(?<![\d:,])(\d{1,2})\s?[\/\-.]\s?(\d{1,2})(?:\s?[\/\-.]\s?(\d{2,4}))?(?![\d:])/);
+  if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) return { d: +m[1], m: +m[2], a: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null, txt: m[0] };
+  m = n.match(new RegExp(`(?<![\\d:])(\\d{1,2})\\s*(?:DE\\s+)?(${MES_RE})[A-Z]*\\.?(?:\\s*(?:DE\\s+)?(\\d{4}))?`));
+  if (m && +m[1] >= 1 && +m[1] <= 31) return { d: +m[1], m: MES[m[2]], a: m[3] ? +m[3] : null, txt: m[0] };
+  if (mesCtx) { m = n.match(/^(?:(?:DOM|SAB|SEG|TER|QUA|QUI|SEX)[A-Z]*\.?[\s,-]*)?(\d{1,2})(?![\d:\/.])\b/); if (m && +m[1] >= 1 && +m[1] <= 31) return { d: +m[1], m: mesCtx, a: null, txt: m[0] }; }
+  return null;
+}
+
+function lerFimDeSemanaGeral(paginas, ano) {
+  const L = linhas(paginas), R = { receber: {}, enviar: {}, assembleia: {} };
+  const temOutubro = L.some(l => /\b(1[0-2])\s?[\/\-.]|\b(OUT|NOV|DEZ)/.test(l.n));
+  let sec = "receber", cab = null, atual = null, yAtual = -1e9, mesCtx = null, pend = null;
+  const rotulo = new RegExp(`^(TEMA|ASSUNTO|DISCURSO|ORADOR|CONGREGA[A-Z]*|CONG\\.?|ORIGEM|DESTINO|PRESIDENTE|DIRIGENTE|LEITOR[A-Z ]*)\\s*:\\s*(.*)$`);
+  const poe = (rec, campo, v) => { v = v.replace(/^[\s:–—-]+|[\s:–—-]+$/g, ""); if (!v || !campo || campo === "data") return; rec[campo] = rec[campo] ? rec[campo] + " " + v : v; };
+  function preenche(rec, l, dt, cont) {
+    const soltos = [];
+    for (const f of l.fs) {
+      let t = f.t, n = f.n;
+      if (dt && n.includes(dt.txt)) { const i = n.indexOf(dt.txt); t = (t.slice(0, i) + " " + t.slice(i + dt.txt.length)); n = sa(t); }
+      t = t.replace(/^(DOM(INGO)?|S[AÁ]B(ADO)?|SEG|TER|QUA|QUI|SEX)[a-zçáé-]*\.?[\s,–-]*/i, "").trim(); n = sa(t);
+      if (!t || /^\d{1,2}[:h]\d{2}$/.test(t.replace(/\s/g, ""))) continue;
+      const mr = n.match(rotulo);
+      if (mr) { const campo = campoDe(mr[1]), v = t.slice(t.length - mr[2].length); if (v.trim()) poe(rec, campo, v); else pend = campo; continue; }
+      if (pend) { poe(rec, pend, t); pend = null; continue; }
+      if (cab) { let m = null; for (const c of cab) { const d = f.xc >= c.x0 - 4 && f.xc <= c.x1 + 4 ? -1 : Math.abs(c.xc - f.xc); if (!m || d < m.d) m = { c, d }; } if (m) poe(rec, m.c.campo, t); continue; }
+      if (!cont) soltos.push(t);
+    }
+    if (!soltos.length) return;
+    // sem cabeçalho: tema = trecho mais "frase" (minúsculas, ? ou muitas palavras); depois orador, congregação, presidente
+    const pesoTema = t => { const letras = t.replace(/[^A-Za-zÀ-ÿ]/g, ""), min = t.replace(/[^a-zà-ÿ]/g, "").length; return (letras.length ? min / letras.length : 0) * 3 + (/\?/.test(t) ? 2 : 0) + t.split(/\s+/).length / 4; };
+    let iT = -1, best = 1.2;
+    soltos.forEach((t, i) => { const p = pesoTema(t); if (p > best) { best = p; iT = i; } });
+    if (iT >= 0 && !rec.tema) rec.tema = soltos[iT].replace(/^(N[º°o.]*\s*)?\d+[.)-]?\s+/, "");
+    const resto = soltos.filter((_, i) => i !== iT).flatMap(t => /\s[\/–—]\s|\s-\s/.test(t) ? t.split(/\s[\/–—-]\s/) : [t]);
+    for (const t of resto) { const c = ["orador", "cong", "pres"].find(c => !rec[c]); if (c) rec[c] = t.trim(); }
+  }
+  for (const l of L) {
+    const n = l.n.replace(/\s+/g, " ").trim(), palavras = n.split(" ").length;
+    if (palavras <= 8 && /RECEB|VISITANTE/.test(n) && !achaData(n)) { sec = "receber"; cab = null; atual = null; continue; }
+    if (palavras <= 8 && /ENVIA|SAIDA|ENVIO|VISITAS? FORA|FORA DA CONG/.test(n) && !achaData(n)) { sec = "enviar"; cab = null; atual = null; continue; }
+    const mm = n.match(/^(JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)(\s+(DE\s+)?\d{4})?$/);
+    if (mm) { mesCtx = MES[mm[1].slice(0, 3)]; continue; }
+    // cabeçalho: cada frase pode ter mais de um nome de coluna colado ("CONGREGAÇÃO DIRIGENTE")
+    const cs = []; let semCampo = 0;
+    for (const f of l.fs) {
+      const tot = f.n.length || 1; let achou = 0;
+      for (const mt of f.n.matchAll(/DATA|(?<![A-Z])DIA(?![A-Z])|TEMA|ASSUNTO|ESBOCO|TITULO|ORADOR|DISCURSANTE|CONGREGA[A-Z]*?(?=DIRIGENTE|PRESIDENTE|LEITOR|ORADOR|TEMA|\b|$)|(?<![A-Z])CONG(?![A-Z])|ORIGEM|DESTINO|LOCAL|PRESIDEN[A-Z]*?(?=DIRIGENTE|LEITOR|ORADOR|TEMA|\b|$)|DIRIGENTE|CONDUTOR|LEITOR/g)) {
+        const c = campoDe(mt[0]); if (!c || (cs.length && cs[cs.length - 1].campo === c && cs[cs.length - 1].f === f)) continue;
+        const x0 = f.x0 + (f.x1 - f.x0) * mt.index / tot, x1 = f.x0 + (f.x1 - f.x0) * (mt.index + mt[0].length) / tot;
+        cs.push({ campo: c, x0, x1, xc: (x0 + x1) / 2, f }); achou++;
+      }
+      if (!achou) semCampo++;
+    }
+    if (cs.length >= 2 && semCampo <= 1 && !achaData(n)) { cab = cs; atual = null; continue; }
+    const dt = achaData(n, mesCtx);
+    if (dt) {
+      let a = dt.a || ano; if (!dt.a && dt.m <= 2 && temOutubro) a = ano + 1;
+      const k = iso(a, dt.m, dt.d);
+      if (/ASSEMBLEIA|CONGRESSO|CIRCUITO|VISITA DO SUPERINTENDENTE/.test(n)) { R.assembleia[k] = l.t.replace(new RegExp(dt.txt.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"), "i"), "").replace(/^[\s—–-]+/, "").trim(); atual = null; continue; }
+      atual = R[sec][k] = R[sec][k] || vazioR(); yAtual = l.y; pend = null;
+      preenche(atual, l, dt, false);
+      continue;
+    }
+    if (atual && l.y - yAtual < 40) { preenche(atual, l, null, true); yAtual = l.y; }
+  }
+  for (const s of ["receber", "enviar"]) for (const k in R[s]) { const r = R[s][k]; if (!r.tema && !r.orador && !r.pres && !r.sent_dir && !r.sent_leit) delete R[s][k]; }
+  return R;
+}
+const conta = R => Object.keys(R.receber).length + Object.keys(R.enviar).length + Object.keys(R.assembleia).length;
+return { lerFimDeSemanaGeral, contaFds: conta };
 })();
 
 const Fo = (() => {// Porta de gerar_folhas.py (desenho da folha). P = { txt, rect, medir } (PDF ou SVG).
@@ -820,5 +939,5 @@ function desenharCampo(d, P) {
 return { lerCampo, desenharCampo, campoVazio: vazio, _frases: frases };
 })();
 
-return { ...E, ...D, ...Fo, ...I, ...C };
+return { ...E, ...D, ...FDS, ...Fo, ...I, ...C };
 })();

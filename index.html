@@ -77,6 +77,9 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
 .lin{margin-top:6px;font-size:12px;color:var(--mut)}
 .chk{font-size:13px;display:flex;gap:5px;align-items:center;color:var(--tx)}
 .rm{margin-left:auto;padding:3px 9px;font-size:13px}
+dialog{border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);width:min(900px,94vw);max-height:86vh;padding:14px}
+dialog::backdrop{background:#0008}
+#dlg_t{white-space:pre;overflow:auto;max-height:70vh;font:12px/1.35 ui-monospace,Consolas,monospace;background:var(--field);padding:10px;border-radius:6px;margin:0}
 .mbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--bd);padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}
 .mbar button{flex:1 1 0;min-height:46px;padding:6px 8px;font-size:15px}
 @media(max-width:880px){
@@ -133,7 +136,7 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
     <button class="hideM" onclick="FL.baixar(true)">PDF de todas</button>
    </div>
   </div></details>
-  <div class="msg" id="f_msg" role="status"></div>
+  <div class="row"><div class="msg" id="f_msg" role="status" style="flex:1"></div><button class="s" id="f_vt" hidden onclick="FL.verTexto()">Ver texto lido</button></div>
  </div>
  <nav class="tabs" id="f_tabs" aria-label="Semanas"></nav>
  <main><section class="form" id="f_form" aria-label="Campos da semana"></section><section class="prev" id="f_prev" aria-label="Prévia da folha"></section></main>
@@ -186,6 +189,12 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
  <main><section class="form" id="c_form" aria-label="Programação"></section><section class="prev" id="c_prev" aria-label="Prévia"></section></main>
  <nav class="mbar" aria-label="Ações"><button class="mE" onclick="CP.modo(false)">Editar</button><button class="mP s" onclick="CP.modo(true)">Prévia</button><button class="s" onclick="CP.baixar()">Baixar PDF</button></nav>
 </section>
+
+<dialog id="dlg" aria-label="Texto lido dos arquivos">
+ <div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Texto que o app leu dos arquivos</b>
+  <span><button class="s" onclick="navigator.clipboard.writeText($('dlg_t').textContent).then(()=>this.textContent='Copiado',()=>{})">Copiar</button> <button onclick="$('dlg').close()">Fechar</button></span></div>
+ <pre id="dlg_t"></pre>
+</dialog>
 
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
@@ -314,8 +323,12 @@ const medidor = (() => { let d = null; return (s, b, t) => { d = d || new window
 /* ---------- FOLHAS ---------- */
 const FL = (() => {
   const ROTULO = { apostila: "Apostila (mwb)", designacoes: "Designações do meio de semana", fim_de_semana: "Fim de semana", escala: "Escala de leitores" };
-  const arquivos = {};
+  const arquivos = {}, lido = {};
   let F = [], cur = 0;
+  function verTexto() {
+    $("dlg_t").textContent = Object.entries(lido).map(([k, v]) => `===== ${ROTULO[k]} =====\n${v.trim() || "(nenhum texto encontrado)"}`).join("\n\n");
+    $("dlg").showModal();
+  }
   const msg = (t, e) => { $("f_msg").textContent = t || ""; $("f_msg").className = "msg" + (e ? " err" : ""); };
 
   $("f_slots").innerHTML = Object.entries(ROTULO).map(([k, v]) => `<label class="slot" id="f_s_${k}">${v}<small id="f_n_${k}">PDF ou fotos</small><input type="file" multiple accept="application/pdf,.pdf,image/*" onchange="FL.escolher('${k}', [...this.files])"></label>`).join("");
@@ -330,11 +343,20 @@ const FL = (() => {
     try {
       const sems = Lib.extrairSemanas(await App.paginas(arquivos.apostila, t => msg("Apostila: " + t)));
       if (!sems.length) throw new Error(arquivos.apostila.some(f => !ehPdf(f)) ? "não encontrei semanas nas fotos da apostila. Para a apostila, prefira o PDF (as fotos raramente ficam alinhadas o bastante)." : "não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
-      const t = async k => arquivos[k] ? Lib.textoLayout(await App.paginas(arquivos[k], x => msg(ROTULO[k] + ": " + x))) : null;
-      const D = new Lib.Designacoes(+$("f_ano").value, { designacoes: await t("designacoes"), fimDeSemana: await t("fim_de_semana"), escala: await t("escala") });
+      const ano = +$("f_ano").value, pgs = {};
+      const t = async k => { if (!arquivos[k]) return null; pgs[k] = await App.paginas(arquivos[k], x => msg(ROTULO[k] + ": " + x)); lido[k] = Lib.textoLayout(pgs[k]); return lido[k]; };
+      const designacoes = await t("designacoes"), escala = await t("escala");
+      let fimDeSemana = null, nFds = -1;
+      if (await t("fim_de_semana")) {
+        const geral = Lib.lerFimDeSemanaGeral(pgs.fim_de_semana, ano), antigo = Lib.leFimDeSemana(lido.fim_de_semana, ano);
+        fimDeSemana = Lib.contaFds(geral) >= Lib.contaFds(antigo) ? geral : antigo; nFds = Lib.contaFds(fimDeSemana);
+      }
+      $("f_vt").hidden = !Object.keys(lido).length;
+      const D = new Lib.Designacoes(ano, { designacoes, fimDeSemana, escala });
       F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0;
       const foto = Object.values(arquivos).flat().some(f => !ehPdf(f));
-      msg(`${F.length} semanas lidas. ` + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar.")); desenhar(); guardar();
+      const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele." : nFds > 0 ? ` Fim de semana: ${nFds} datas.` : "";
+      msg(`${F.length} semanas lidas.` + avFds + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
     $("f_ler").disabled = false;
@@ -400,7 +422,7 @@ const FL = (() => {
   $("f_cong").addEventListener("input", () => { previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { escolher, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { verTexto, escolher, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */
