@@ -340,17 +340,29 @@ function leEscala(txt) {
 }
 
 class Designacoes {
+  // Tudo é casado pela DATA: um registro entra na folha cuja semana (segunda a domingo) contém a data dele.
   constructor(ano, { designacoes, fimDeSemana, escala } = {}) {
     this.ano = ano;
     [this.meio, this.assembleias] = designacoes ? leDesignacoes(designacoes) : [{}, new Set()];
     this.fds = !fimDeSemana ? { receber: {}, enviar: {}, assembleia: {} } : typeof fimDeSemana === "string" ? leFimDeSemana(fimDeSemana, ano) : fimDeSemana;
-    this.escala = escala ? leEscala(escala) : {};
+    // escala: { porData: {AAAA-MM-DD: {sent_leit, sent_dir, tema}} } ou texto (formato antigo "7 dez   NOME")
+    this.escala = {};
+    if (escala && typeof escala === "object") this.escala = escala.porData || {};
+    else if (escala) for (const [k, v] of Object.entries(leEscala(escala))) { const [d, m] = k.split("/").map(Number); this.escala[iso(ano, m, d)] = { sent_leit: v }; }
+    // designações do meio de semana: chave "d/m" -> datas ISO dos dois anos possíveis
+  }
+  // datas ISO da semana, no ano da apostila e, se nada bater, no ano seguinte/anterior (virada de ano)
+  semanaDe(sem) {
+    const ini = inicioDaSemana(sem.datas), mk = a => { const b = Date.UTC(a, ini.m - 1, ini.d); return [...Array(7)].map((_, i) => { const t = new Date(b + i * 864e5); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }); };
+    return { ini, opcoes: [mk(this.ano), mk(this.ano + 1), mk(this.ano - 1)] };
   }
   daSemana(sem) {
-    const ini = inicioDaSemana(sem.datas);
-    const base = Date.UTC(this.ano, ini.m - 1, ini.d);
-    const dias = [...Array(7)].map((_, i) => { const t = new Date(base + i * 864e5); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); });
-    const chv = `${ini.d}/${ini.m}`, nomes = {}, d = this.meio[chv];
+    const { ini, opcoes } = this.semanaDe(sem), nomes = {};
+    const dm = dt => `${+dt.slice(8)}/${+dt.slice(5, 7)}`;
+    const escolhe = tem => opcoes.find(ds => ds.some(tem)) || opcoes[0];
+    // meio de semana: bloco cujo cabeçalho tem alguma data desta semana
+    const dMeio = escolhe(dt => this.meio[dm(dt)]), kMeio = dMeio.map(dm).find(k => this.meio[k]);
+    const d = kMeio ? this.meio[kMeio] : null;
     if (d) {
       Object.assign(nomes, { pres: d.pres, pres_fim: d.pres, orac: d.orac_ini, orac_fim: d.orac_fim, dir: d.dir, leit: d.leit });
       for (const it of sem.itens) {
@@ -360,11 +372,9 @@ class Designacoes {
         else nomes[`n${n}`] = ns.join(" ");
       }
     }
-    // semanas de jan/fev: se o ano da apostila ficou no ano anterior, procura também no ano seguinte
-    const temFds = ds => ds.some(dt => this.fds.receber[dt] || this.fds.enviar[dt] || dt in this.fds.assembleia);
-    let diasFds = dias;
-    if (ini.m <= 2 && !temFds(dias)) { const b2 = Date.UTC(this.ano + 1, ini.m - 1, ini.d), d2 = [...Array(7)].map((_, i) => { const t = new Date(b2 + i * 864e5); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }); if (temFds(d2)) diasFds = d2; }
-    for (const dt of diasFds) {
+    // fim de semana
+    const dFds = escolhe(dt => this.fds.receber[dt] || this.fds.enviar[dt] || dt in this.fds.assembleia);
+    for (const dt of dFds) {
       const r = this.fds.receber[dt];
       if (r) {
         Object.assign(nomes, { disc_tema: r.tema || "", fds_pres: (r.pres || "").toUpperCase(), disc_orad: [(r.orador || "").toUpperCase(), (r.cong || "").toUpperCase()].filter(Boolean).join(" / ") });
@@ -376,8 +386,15 @@ class Designacoes {
       if (e) Object.assign(nomes, { env_tema: e.tema || "", env_orad: [(e.orador || "").toUpperCase(), (e.cong || "").toUpperCase()].filter(Boolean).join(" / ") });
       if (dt in this.fds.assembleia) nomes.assembleia = `${dt.slice(8)}/${dt.slice(5, 7)} — ${this.fds.assembleia[dt]}`;
     }
-    if (chv in this.escala && !("assembleia" in nomes)) nomes.sent_leit = this.escala[chv];
-    if (this.assembleias.has(chv) && !("assembleia" in nomes)) nomes.assembleia = "ASSEMBLEIA";
+    // escala de leitores / dirigentes de A Sentinela (vale mais que o fim de semana para o leitor)
+    const dEsc = escolhe(dt => this.escala[dt]);
+    for (const dt of dEsc) {
+      const e = this.escala[dt]; if (!e) continue;
+      if (e.sent_leit) nomes.sent_leit = limpaNome(e.sent_leit);
+      if (e.sent_dir) nomes.sent_dir = limpaNome(e.sent_dir);
+      if (e.sent_tema && !nomes.sent_tema) nomes.sent_tema = e.sent_tema;
+    }
+    if (!("assembleia" in nomes) && dMeio.some(dt => this.assembleias.has(dm(dt)))) nomes.assembleia = "ASSEMBLEIA";
     return nomes;
   }
 }
@@ -435,7 +452,9 @@ function achaData(n, mesCtx) {
   return null;
 }
 
-function lerFimDeSemanaGeral(paginas, ano) {
+// ordem: campos que recebem os textos soltos (sem cabeçalho/rótulo), na ordem em que aparecem na linha
+function lerFimDeSemanaGeral(paginas, ano, ordem = ["orador", "cong", "pres"]) {
+  const modoFds = ordem[0] === "orador";
   const L = linhas(paginas), R = { receber: {}, enviar: {}, assembleia: {} };
   // ano: o do título ("JANEIRO DE 2027"), senão o da apostila; janeiro/fevereiro numa lista que também tem out–dez = ano seguinte
   const MESES_RE = "JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
@@ -460,10 +479,10 @@ function lerFimDeSemanaGeral(paginas, ano) {
     // sem cabeçalho: tema = trecho mais "frase" (minúsculas, ? ou muitas palavras); depois orador, congregação, presidente
     const pesoTema = t => { const letras = t.replace(/[^A-Za-zÀ-ÿ]/g, ""), min = t.replace(/[^a-zà-ÿ]/g, "").length; return (letras.length ? min / letras.length : 0) * 3 + (/\?/.test(t) ? 2 : 0) + t.split(/\s+/).length / 4; };
     let iT = -1, best = 1.2;
-    soltos.forEach((t, i) => { const p = pesoTema(t); if (p > best) { best = p; iT = i; } });
+    soltos.forEach((t, i) => { if (!modoFds && !(t.split(/\s+/).length >= 4 || /\?/.test(t))) return; const p = pesoTema(t); if (p > best) { best = p; iT = i; } });
     if (iT >= 0 && !rec.tema) rec.tema = soltos[iT].replace(/^(N[º°o.]*\s*)?\d+[.)-]?\s+/, "");
     const resto = soltos.filter((_, i) => i !== iT).flatMap(t => /\s[\/–—]\s|\s-\s/.test(t) ? t.split(/\s[\/–—-]\s/) : [t]);
-    for (const t of resto) { const c = ["orador", "cong", "pres"].find(c => !rec[c]); if (c) rec[c] = t.trim(); }
+    for (const t of resto) { const c = ordem.find(c => !rec[c]); if (c) rec[c] = t.trim(); }
   }
   for (const l of L) {
     const n = l.n.replace(/\s+/g, " ").trim(), palavras = n.split(" ").length;
@@ -500,7 +519,19 @@ function lerFimDeSemanaGeral(paginas, ano) {
   return R;
 }
 const conta = R => Object.keys(R.receber).length + Object.keys(R.enviar).length + Object.keys(R.assembleia).length;
-return { lerFimDeSemanaGeral, contaFds: conta };
+// escala de leitores/dirigentes de A Sentinela por data
+function lerEscalaGeral(paginas, ano) {
+  const R = lerFimDeSemanaGeral(paginas, ano, ["sent_leit", "sent_dir"]), porData = {};
+  for (const s of ["receber", "enviar"]) for (const [k, v] of Object.entries(R[s])) {
+    const e = porData[k] = porData[k] || {};
+    if (v.sent_leit) e.sent_leit = v.sent_leit; else if (v.orador) e.sent_leit = v.orador;
+    if (v.sent_dir) e.sent_dir = v.sent_dir; else if (v.pres && !v.sent_leit) e.sent_dir = v.pres;
+    if (v.tema) e.sent_tema = v.tema;
+    if (!e.sent_leit && !e.sent_dir) delete porData[k];
+  }
+  return { porData };
+}
+return { lerFimDeSemanaGeral, lerEscalaGeral, contaFds: conta };
 })();
 
 const Fo = (() => {// Porta de gerar_folhas.py (desenho da folha). P = { txt, rect, medir } (PDF ou SVG).
@@ -747,13 +778,14 @@ const sa = s => String(s || "").normalize("NFD").replace(/\p{Mn}/gu, "").toUpper
 const RE_HORA = /^\d{1,2}[:h.]\d{2}\D{0,3}$/, RE_DATA = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/;
 const RE_DIA = /^(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO)/;
 const hora = t => { const m = t.replace(/\s/g, "").match(/(\d{1,2})[:h.](\d{2})/); return m ? m[1].padStart(2, "0") + ":" + m[2] : t; };
-// Datas dos sábados: o OCR costuma ler "1/1" como "4" (07/11 -> 0741). Escolhe o sábado mais parecido,
-// preferindo o que vem 7 dias depois do anterior.
+// Datas dos sábados: data válida fica como está. Só quando o OCR estraga a data ("1/1" lido como "4": 07/11 -> 0741)
+// é que se escolhe o sábado mais parecido, preferindo o que vem 7 dias depois do anterior.
 const lev = (a, b) => { const m = a.length, n = b.length, d = [...Array(n + 1).keys()]; for (let i = 1; i <= m; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[n]; };
 const fmt = t => [t.getUTCDate(), t.getUTCMonth() + 1].map(x => String(x).padStart(2, "0")).join("/") + "/" + t.getUTCFullYear();
 function dataSabado(bruto, ano, ant) {
   const m = bruto.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) { const t = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); if (t.getUTCDay() === 6 && t.getUTCDate() === +m[1]) return fmt(t); }
+  // data válida escrita no documento: vale como está (qualquer dia da semana)
+  if (m) { const t = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); if (t.getUTCDate() === +m[1] && t.getUTCMonth() === +m[2] - 1) return fmt(t); }
   const mm = bruto.match(/([\d\/]{2,7})\/?(\d{4})/); if (!mm) return null;
   const a = +mm[2] || ano, cru = mm[1].replace(/\/+$/, "");
   const esperado = ant ? ant + 7 * 864e5 : null;

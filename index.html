@@ -161,7 +161,7 @@ dialog::backdrop{background:#0008}
    </div>
   </div></details>
   <div class="row"><button class="s" onclick="IN.addSemana()">Adicionar semana</button></div>
-  <div class="msg" id="i_msg" role="status"></div>
+  <div class="row"><div class="msg" id="i_msg" role="status" style="flex:1"></div><button class="s" id="i_vt" hidden onclick="IN.verTexto()">Ver texto lido</button></div>
  </div>
  <main><section class="form" id="i_form" aria-label="Semanas"></section><section class="prev" id="i_prev" aria-label="Prévia"></section></main>
  <nav class="mbar" aria-label="Ações"><button class="mE" onclick="IN.modo(false)">Editar</button><button class="mP s" onclick="IN.modo(true)">Prévia</button><button class="s" onclick="IN.baixar()">Baixar PDF</button></nav>
@@ -184,7 +184,7 @@ dialog::backdrop{background:#0008}
     <button class="hideM" onclick="CP.baixar()">Baixar PDF</button>
    </div>
   </div></details>
-  <div class="msg" id="c_msg" role="status"></div>
+  <div class="row"><div class="msg" id="c_msg" role="status" style="flex:1"></div><button class="s" id="c_vt" hidden onclick="CP.verTexto()">Ver texto lido</button></div>
  </div>
  <main><section class="form" id="c_form" aria-label="Programação"></section><section class="prev" id="c_prev" aria-label="Prévia"></section></main>
  <nav class="mbar" aria-label="Ações"><button class="mE" onclick="CP.modo(false)">Editar</button><button class="mP s" onclick="CP.modo(true)">Prévia</button><button class="s" onclick="CP.baixar()">Baixar PDF</button></nav>
@@ -315,6 +315,10 @@ const App = {
     painel.querySelector(".mE").classList.toggle("s", p); painel.querySelector(".mP").classList.toggle("s", !p);
     window.scrollTo(0, 0);
   },
+  verTexto(obj) {
+    $("dlg_t").textContent = Object.entries(obj).map(([k, v]) => `===== ${k} =====\n${String(v).trim() || "(nenhum texto encontrado)"}`).join("\n\n");
+    $("dlg").showModal();
+  },
   _prompt: null,
   instalar() { if (App._prompt) { App._prompt.prompt(); App._prompt = null; $("instalar").hidden = true; } },
 };
@@ -348,7 +352,13 @@ const FL = (() => {
       if (!sems.length) throw new Error(arquivos.apostila.some(f => !ehPdf(f)) ? "não encontrei semanas nas fotos da apostila. Para a apostila, prefira o PDF (as fotos raramente ficam alinhadas o bastante)." : "não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
       const ano = +$("f_ano").value, pgs = {};
       const t = async k => { if (!arquivos[k]) return null; pgs[k] = await App.paginas(arquivos[k], x => msg(ROTULO[k] + ": " + x)); lido[k] = Lib.textoLayout(pgs[k]); return lido[k]; };
-      const designacoes = await t("designacoes"), escala = await t("escala");
+      const designacoes = await t("designacoes");
+      let escala = null, nEsc = -1;
+      if (await t("escala")) {
+        const geral = Lib.lerEscalaGeral(pgs.escala, ano), velho = new Lib.Designacoes(ano, { escala: lido.escala }).escala;
+        escala = Object.keys(geral.porData).length >= Object.keys(velho).length ? geral : { porData: velho };
+        nEsc = Object.keys(escala.porData).length;
+      }
       let fimDeSemana = null, nFds = -1;
       if (await t("fim_de_semana")) {
         const geral = Lib.lerFimDeSemanaGeral(pgs.fim_de_semana, ano), antigo = Lib.leFimDeSemana(lido.fim_de_semana, ano);
@@ -365,7 +375,9 @@ const FL = (() => {
       const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele."
         : nFds > 0 && !comFds ? ` Atenção: o fim de semana tem datas de ${br(datasFds[0])} a ${br(datasFds[datasFds.length - 1])}, mas nenhuma cai nas semanas da apostila (${F[0].sem.datas.toLowerCase()} a ${F[F.length - 1].sem.datas.toLowerCase()}). Confira o ano e a apostila.`
         : nFds > 0 ? ` Fim de semana: ${nFds} datas, preenchidas em ${comFds} semana(s).` : "";
-      msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds)); desenhar(); guardar();
+      const comEsc = F.filter(f => f.nomes.sent_leit).length;
+      const avEsc = nEsc === 0 ? " Atenção: não encontrei datas na escala de leitores — veja \"Ver texto lido\"." : nEsc > 0 ? ` Escala: ${nEsc} datas, leitor em ${comEsc} semana(s).` : "";
+      msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + avEsc + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
     $("f_ler").disabled = false;
@@ -437,7 +449,7 @@ const FL = (() => {
 /* ---------- INDICADORES ---------- */
 const IN = (() => {
   const NOMES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
-  let D = { titulo: Lib.TITULO, semanas: [] }, arq = null;
+  let D = { titulo: Lib.TITULO, semanas: [] }, arq = null, lidoI = "";
   const msg = (t, e) => { $("i_msg").textContent = t || ""; $("i_msg").className = "msg" + (e ? " err" : ""); };
   const mesDe = w => +String(w.data).slice(3, 5);
   const iguais = w => JSON.stringify(w.linhas[0]) === JSON.stringify(w.linhas[1]);
@@ -447,7 +459,7 @@ const IN = (() => {
     if (!arq) { msg("Escolha primeiro o PDF ou a foto da programação.", 1); return; }
     $("i_ler").disabled = true; msg("Lendo…");
     try {
-      const [pg] = await App.paginas(arq, t => msg(t));
+      const [pg] = await App.paginas(arq, t => msg(t)); lidoI = Lib.textoLayout([pg]); $("i_vt").hidden = false;
       D = Lib.lerIndicadores(pg); D.semanas.forEach(w => { w.sep = !iguais(w); });
       msg(`${D.semanas.length} semanas lidas. ` + (ehPdf(arq) ? "Confira e edite o que precisar." : "Veio de foto: confira cada nome.")); desenhar(); guardar();
       if (innerWidth <= 880) $("i_det").open = false;
@@ -517,13 +529,13 @@ const IN = (() => {
   if (s && Array.isArray(s.semanas)) D = s;
   if (D.semanas.length && innerWidth > 880) $("i_det").open = true;
   desenhar();
-  return { escolher, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
+  return { verTexto: () => App.verTexto({ "Programação de indicadores": lidoI }), escolher, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
 })();
 
 /* ---------- SAÍDAS DE CAMPO ---------- */
 const CP = (() => {
   const MES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
-  let D = Lib.campoVazio(), arqs = null;
+  let D = Lib.campoVazio(), arqs = null, lido = "";
   const msg = (t, e) => { $("c_msg").textContent = t || ""; $("c_msg").className = "msg" + (e ? " err" : ""); };
   const guardar = () => gravar("campo_v1", D);
   function escolher(fs) { if (!fs || !fs.length) return; arqs = fs; $("c_s").classList.add("ok"); $("c_n").textContent = fs.length > 1 ? `${fs.length} arquivos` : fs[0].name; }
@@ -531,7 +543,8 @@ const CP = (() => {
     if (!arqs) { msg("Escolha primeiro o PDF ou as fotos da programação.", 1); return; }
     $("c_ler").disabled = true; msg("Lendo…");
     try {
-      D = Lib.lerCampo(await App.paginas(arqs, t => msg(t)));
+      const pgs = await App.paginas(arqs, t => msg(t)); lido = Lib.textoLayout(pgs); $("c_vt").hidden = false;
+      D = Lib.lerCampo(pgs);
       const foto = arqs.some(f => !ehPdf(f));
       msg(`Lido: ${D.semana.linhas.length} horários na semana, ${D.sabados.linhas.length} sábados e ${D.domingos.length} grupos no domingo. ` + (foto ? "Veio de foto: confira cada nome." : "Confira e edite o que precisar."));
       desenhar(); guardar(); if (innerWidth <= 880) $("c_det").open = false;
@@ -595,7 +608,7 @@ const CP = (() => {
   const s = ler("campo_v1"); if (s && s.semana && s.sabados && Array.isArray(s.domingos)) D = s;
   if (innerWidth > 880) $("c_det").open = true;
   desenhar();
-  return { escolher, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
+  return { verTexto: () => App.verTexto({ "Programação de serviço de campo": lido }), escolher, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
 })();
 
 /* ---------- início, instalação e offline ---------- */
