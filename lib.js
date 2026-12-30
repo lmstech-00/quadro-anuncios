@@ -360,7 +360,11 @@ class Designacoes {
         else nomes[`n${n}`] = ns.join(" ");
       }
     }
-    for (const dt of dias) {
+    // semanas de jan/fev: se o ano da apostila ficou no ano anterior, procura também no ano seguinte
+    const temFds = ds => ds.some(dt => this.fds.receber[dt] || this.fds.enviar[dt] || dt in this.fds.assembleia);
+    let diasFds = dias;
+    if (ini.m <= 2 && !temFds(dias)) { const b2 = Date.UTC(this.ano + 1, ini.m - 1, ini.d), d2 = [...Array(7)].map((_, i) => { const t = new Date(b2 + i * 864e5); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }); if (temFds(d2)) diasFds = d2; }
+    for (const dt of diasFds) {
       const r = this.fds.receber[dt];
       if (r) {
         Object.assign(nomes, { disc_tema: r.tema || "", fds_pres: (r.pres || "").toUpperCase(), disc_orad: [(r.orador || "").toUpperCase(), (r.cong || "").toUpperCase()].filter(Boolean).join(" / ") });
@@ -433,8 +437,10 @@ function achaData(n, mesCtx) {
 
 function lerFimDeSemanaGeral(paginas, ano) {
   const L = linhas(paginas), R = { receber: {}, enviar: {}, assembleia: {} };
-  const temOutubro = L.some(l => /\b(1[0-2])\s?[\/\-.]|\b(OUT|NOV|DEZ)/.test(l.n));
-  let sec = "receber", cab = null, atual = null, yAtual = -1e9, mesCtx = null, pend = null;
+  // ano: o do título ("JANEIRO DE 2027"), senão o da apostila; janeiro/fevereiro numa lista que também tem out–dez = ano seguinte
+  const MESES_RE = "JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
+  const temOutubro = L.some(l => { const d = achaData(l.n); return d && d.m >= 10; });
+  let sec = "receber", cab = null, atual = null, yAtual = -1e9, mesCtx = null, pend = null, anoCtx = null;
   const rotulo = new RegExp(`^(TEMA|ASSUNTO|DISCURSO|ORADOR|CONGREGA[A-Z]*|CONG\\.?|ORIGEM|DESTINO|PRESIDENTE|DIRIGENTE|LEITOR[A-Z ]*)\\s*:\\s*(.*)$`);
   const poe = (rec, campo, v) => { v = v.replace(/^[\s:–—-]+|[\s:–—-]+$/g, ""); if (!v || !campo || campo === "data") return; rec[campo] = rec[campo] ? rec[campo] + " " + v : v; };
   function preenche(rec, l, dt, cont) {
@@ -463,8 +469,10 @@ function lerFimDeSemanaGeral(paginas, ano) {
     const n = l.n.replace(/\s+/g, " ").trim(), palavras = n.split(" ").length;
     if (palavras <= 8 && /RECEB|VISITANTE/.test(n) && !achaData(n)) { sec = "receber"; cab = null; atual = null; continue; }
     if (palavras <= 8 && /ENVIA|SAIDA|ENVIO|VISITAS? FORA|FORA DA CONG/.test(n) && !achaData(n)) { sec = "enviar"; cab = null; atual = null; continue; }
-    const mm = n.match(/^(JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)(\s+(DE\s+)?\d{4})?$/);
-    if (mm) { mesCtx = MES[mm[1].slice(0, 3)]; continue; }
+    const mm = n.match(new RegExp(`^(${MESES_RE})(\\s+(?:DE\\s+)?(\\d{4}))?$`));
+    if (mm) { mesCtx = MES[mm[1].slice(0, 3)]; if (mm[2]) anoCtx = +mm[2]; continue; }
+    const my = !achaData(n) && n.match(new RegExp(`\\b(${MESES_RE})\\s+(?:DE\\s+)?(20\\d\\d)\\b`));
+    if (my) { mesCtx = MES[my[1].slice(0, 3)]; anoCtx = +my[2]; }
     // cabeçalho: cada frase pode ter mais de um nome de coluna colado ("CONGREGAÇÃO DIRIGENTE")
     const cs = []; let semCampo = 0;
     for (const f of l.fs) {
@@ -479,16 +487,16 @@ function lerFimDeSemanaGeral(paginas, ano) {
     if (cs.length >= 2 && semCampo <= 1 && !achaData(n)) { cab = cs; atual = null; continue; }
     const dt = achaData(n, mesCtx);
     if (dt) {
-      let a = dt.a || ano; if (!dt.a && dt.m <= 2 && temOutubro) a = ano + 1;
+      let a = dt.a || anoCtx || ano; if (!dt.a && !anoCtx && dt.m <= 2 && temOutubro) a = ano + 1;
       const k = iso(a, dt.m, dt.d);
-      if (/ASSEMBLEIA|CONGRESSO|CIRCUITO|VISITA DO SUPERINTENDENTE/.test(n)) { R.assembleia[k] = l.t.replace(new RegExp(dt.txt.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"), "i"), "").replace(/^[\s—–-]+/, "").trim(); atual = null; continue; }
+      if (/ASSEMBLEIA|CONGRESSO/.test(n)) { R.assembleia[k] = l.t.replace(new RegExp(dt.txt.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"), "i"), "").replace(/^[\s—–-]+/, "").trim(); atual = null; continue; }
       atual = R[sec][k] = R[sec][k] || vazioR(); yAtual = l.y; pend = null;
       preenche(atual, l, dt, false);
       continue;
     }
     if (atual && l.y - yAtual < 40) { preenche(atual, l, null, true); yAtual = l.y; }
   }
-  for (const s of ["receber", "enviar"]) for (const k in R[s]) { const r = R[s][k]; if (!r.tema && !r.orador && !r.pres && !r.sent_dir && !r.sent_leit) delete R[s][k]; }
+  for (const s of ["receber", "enviar"]) for (const k in R[s]) { const r = R[s][k]; r.tema = r.tema.replace(/^(N[º°o.]*\s*)?\d{1,3}\s*[.)\-–]\s*/, "").trim(); if (!r.tema && !r.orador && !r.pres && !r.sent_dir && !r.sent_leit) delete R[s][k]; }
   return R;
 }
 const conta = R => Object.keys(R.receber).length + Object.keys(R.enviar).length + Object.keys(R.assembleia).length;
