@@ -147,6 +147,7 @@ dialog::backdrop{background:#0008}
    </div>
    <div class="card"><h3>Ler e preencher</h3>
     <div class="row cfg"><label>Ano de referência <input id="a_ano" type="number" inputmode="numeric" style="width:90px"></label><span class="msg">Usado quando a data não traz o ano.</span></div>
+    <div class="row cfg"><label>Dirigente fixo de A Sentinela <input id="a_sdir" style="width:min(260px,60vw)" placeholder="nome completo" oninput="AQ.salvaFixo(this.value)"></label><span class="msg">Vale para todas as semanas. Fica salvo neste aparelho.</span></div>
     <div class="row add"><button id="a_ler" onclick="AQ.lerTudo()">Ler tudo e preencher</button></div>
     <div id="a_res" class="msg" role="status" style="margin-top:8px"></div>
    </div>
@@ -231,7 +232,7 @@ dialog::backdrop{background:#0008}
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=11"></script>
+<script src="lib.js?v=12"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -386,7 +387,7 @@ const medidor = (() => { let d = null; return (s, b, t) => { d = d || new window
 
 /* ---------- FOLHAS ---------- */
 const FL = (() => {
-  const ROTULO = { apostila: "Apostila (mwb)", designacoes: "Designações do meio de semana", fim_de_semana: "Fim de semana", escala: "Escala de leitores" };
+  const ROTULO = { sentinela: "A Sentinela", apostila: "Apostila (mwb)", designacoes: "Designações do meio de semana", fim_de_semana: "Fim de semana", escala: "Escala de leitores" };
   const arquivos = {}, lido = {};
   let F = [], cur = 0;
   function verTexto() {
@@ -423,8 +424,10 @@ const FL = (() => {
         const geral = Lib.lerFimDeSemanaGeral(pgs.fim_de_semana, ano), antigo = Lib.leFimDeSemana(lido.fim_de_semana, ano);
         fimDeSemana = Lib.contaFds(geral) >= Lib.contaFds(antigo) ? geral : antigo; nFds = Lib.contaFds(fimDeSemana);
       }
+      let sentinela = null, nSent = -1;
+      if (await t("sentinela")) { sentinela = Lib.lerSentinela(pgs.sentinela, ano); nSent = sentinela.semanas.length; }
       $("f_vt").hidden = !Object.keys(lido).length;
-      const D = new Lib.Designacoes(ano, { designacoes, fimDeSemana, escala });
+      const D = new Lib.Designacoes(ano, { designacoes, fimDeSemana, escala, sentinela });
       if (soNomes) F.forEach(f => { const n = D.daSemana(f.sem); for (const k in n) if (n[k]) f.nomes[k] = n[k]; });
       else { F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0; }
       const comFds = F.filter(f => f.nomes.disc_tema || f.nomes.disc_orad || f.nomes.fds_pres || f.nomes.env_orad).length;
@@ -434,12 +437,20 @@ const FL = (() => {
       const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele."
         : nFds > 0 && !comFds ? ` Atenção: o fim de semana tem datas de ${br(datasFds[0])} a ${br(datasFds[datasFds.length - 1])}, mas nenhuma cai nas semanas da apostila (${F[0].sem.datas.toLowerCase()} a ${F[F.length - 1].sem.datas.toLowerCase()}). Confira o ano e a apostila.`
         : nFds > 0 ? ` Fim de semana: ${nFds} datas, preenchidas em ${comFds} semana(s).` : "";
-      const comEsc = F.filter(f => f.nomes.sent_leit).length;
+      aplicaFixos(true);
+      const comEsc = F.filter(f => f.nomes.sent_leit).length, comSent = F.filter(f => f.nomes.sent_tema).length;
+      const avSent = nSent === 0 ? " Atenção: não encontrei semanas de estudo no arquivo de A Sentinela — veja \"Ver texto lido\"." : nSent > 0 ? ` A Sentinela: ${nSent} artigo(s), tema em ${comSent} semana(s).` : "";
       const avEsc = nEsc === 0 ? " Atenção: não encontrei datas na escala de leitores — veja \"Ver texto lido\"." : nEsc > 0 ? ` Escala: ${nEsc} datas, leitor em ${comEsc} semana(s).` : "";
-      msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + avEsc + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0); desenhar(); guardar();
+      msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + avEsc + avSent + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0 || nSent === 0 || (nSent > 0 && !comSent)); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
-      return { ok: !(nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0), texto: $("f_msg").textContent };
+      return { ok: !(nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0 || nSent === 0 || (nSent > 0 && !comSent)), texto: $("f_msg").textContent };
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); return { ok: false, texto: "não consegui ler: " + e.message }; }
+  }
+  // dirigente fixo de A Sentinela (configurado na aba Arquivos) vale para todas as semanas
+  function aplicaFixos(semRedesenhar) {
+    const fixo = (ler("sent_dir_fixo") || "").trim().toUpperCase(); if (!fixo) return;
+    F.forEach(f => { f.nomes.sent_dir = fixo; });
+    if (!semRedesenhar) { guardar(); desenhar(); }
   }
   const CHAVES = ["pres", "pres_fim", "orac", "orac_fim", "dir", "leit", "n1", "n2", "n3", "n4a", "n4b", "n5a", "n5b", "n6a", "n6b", "n7", "fds_pres", "sent_dir", "sent_leit"];
   function aplicaNomes(base, st) {
@@ -510,7 +521,7 @@ const FL = (() => {
   $("f_cong").addEventListener("input", () => { previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { verTexto, aplicaNomes, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */
@@ -697,6 +708,7 @@ const AQ = (() => {
     ["designacoes", "Designações do meio de semana", "Folhas"],
     ["fim_de_semana", "Reunião do fim de semana (oradores)", "Folhas"],
     ["escala", "Escala de leitores / dirigentes de A Sentinela", "Folhas"],
+    ["sentinela", "A Sentinela — edições de estudo (pode ser mais de uma)", "Folhas"],
     ["indicadores", "Indicadores e microfones", "Indicadores"],
     ["campo", "Saídas de campo", "Saídas de campo"],
   ];
@@ -847,7 +859,7 @@ const AQ = (() => {
     $("a_ler").disabled = true; const res = [];
     const linha = (aba, r) => `<li class="${r.ok ? "" : "err"}"><b>${aba}:</b> ${esc(r.texto)} <a href="#${{ Folhas: "folhas", Indicadores: "indicadores", "Saídas de campo": "campo" }[aba]}">abrir</a></li>`;
     try {
-      if (["apostila", "designacoes", "fim_de_semana", "escala"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: fl("apostila"), designacoes: fl("designacoes"), fim_de_semana: fl("fim_de_semana"), escala: fl("escala") }))); }
+      if (["apostila", "designacoes", "fim_de_semana", "escala", "sentinela"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: fl("apostila"), designacoes: fl("designacoes"), fim_de_semana: fl("fim_de_semana"), escala: fl("escala"), sentinela: fl("sentinela") }))); }
       if (tem("indicadores")) { $("a_res").textContent = "Lendo os indicadores…"; res.push(linha("Indicadores", await IN.lerPdf(fl("indicadores")[0]))); }
       if (tem("campo")) { $("a_res").textContent = "Lendo as saídas de campo…"; res.push(linha("Saídas de campo", await CP.lerArq(fl("campo")))); }
       const st = completar(true);
@@ -862,7 +874,9 @@ const AQ = (() => {
   try { const n0 = ler("nomes_v1"); if (typeof n0 === "string") $("a_nomes").value = n0; conta(); } catch (e) { console.error(e); }
   $("a_ano").value = $("f_ano").value || new Date().getFullYear();
   carrega();
-  return { escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
+  function salvaFixo(v) { gravar("sent_dir_fixo", v.trim()); FL.aplicaFixos(); }
+  try { $("a_sdir").value = ler("sent_dir_fixo") || ""; } catch (e) {}
+  return { salvaFixo, escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
 })();
 
 /* ---------- início, instalação e offline ---------- */

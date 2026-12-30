@@ -228,7 +228,7 @@ function textoLayout(paginas) {
 }
 
 function inicioDaSemana(datas) {
-  const m = datas.match(/^\s*(\d+)(?:\s*[-–]\s*\d+)?\s+DE\s+(\w+)/i);
+  const m = datas.match(/^\s*(\d+)(?:\s*[-–]\s*\d+)?\s+DE\s+([A-Za-zÀ-ÿ]+)/i);
   return { d: +m[1], m: MESES[semAcento(m[2]).toLowerCase()] };
 }
 
@@ -341,7 +341,8 @@ function leEscala(txt) {
 
 class Designacoes {
   // Tudo é casado pela DATA: um registro entra na folha cuja semana (segunda a domingo) contém a data dele.
-  constructor(ano, { designacoes, fimDeSemana, escala } = {}) {
+  constructor(ano, { designacoes, fimDeSemana, escala, sentinela } = {}) {
+    this.sentinela = (sentinela && sentinela.semanas) || [];   // [{ini, fim (ISO), tema}]
     this.ano = ano;
     [this.meio, this.assembleias] = designacoes ? leDesignacoes(designacoes) : [{}, new Set()];
     this.fds = !fimDeSemana ? { receber: {}, enviar: {}, assembleia: {} } : typeof fimDeSemana === "string" ? leFimDeSemana(fimDeSemana, ano) : fimDeSemana;
@@ -394,6 +395,8 @@ class Designacoes {
       if (e.sent_dir) nomes.sent_dir = limpaNome(e.sent_dir);
       if (e.sent_tema && !nomes.sent_tema) nomes.sent_tema = e.sent_tema;
     }
+    // tema do estudo de A Sentinela: semana do artigo que cruza esta semana
+    for (const ds of opcoes) { const a = this.sentinela.find(x => ds.some(dt => dt >= x.ini && dt <= x.fim)); if (a) { nomes.sent_tema = a.tema; break; } }
     if (!("assembleia" in nomes) && dMeio.some(dt => this.assembleias.has(dm(dt)))) nomes.assembleia = "ASSEMBLEIA";
     return nomes;
   }
@@ -531,7 +534,31 @@ function lerEscalaGeral(paginas, ano) {
   }
   return { porData };
 }
-return { lerFimDeSemanaGeral, lerEscalaGeral, contaFds: conta };
+// A Sentinela (edição de estudo): "2-8 de março de 2027" / "30 de março–5 de abril" + título do artigo
+function lerSentinela(paginas, ano) {
+  const L = linhas(paginas), out = [], visto = new Set();
+  const MS = "JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
+  const re = new RegExp(`(\\d{1,2})\\s*(?:DE\\s+(${MS}))?\\s*(?:[-–—]|\\bA\\b)\\s*(\\d{1,2})\\s*(?:DE\\s+)?(${MS})(?:\\s*(?:DE\\s+)?(\\d{4}))?`);
+  const mesN = m => MES[m.slice(0, 3)];
+  const lixo = n => !n || /ARTIGO DE ESTUDO|^CANTICO|^PAGINA|^\d+$|SEMANA DE|ESTUDO PARA|^TEXTO|^OBJETIVO|^SUMARIO|^INDICE|WWW\.|JW\.ORG|A SENTINELA|EDICAO DE ESTUDO/.test(n);
+  const tituloDe = t => t.replace(/\s{2,}/g, " ").replace(/\s*\bP[ÁA]G(INA|\.)?\s*\d*\s*$/i, "").replace(/^[\s.:–—-]+|[\s.:–—-]*\d*$/g, "").trim();
+  L.forEach((l, i) => {
+    const n = l.n.replace(/\s+/g, " "), m = n.match(re); if (!m) return;
+    const a = m[5] ? +m[5] : null, m2 = mesN(m[4]), m1 = m[2] ? mesN(m[2]) : m2;
+    let a2 = a || ano, a1 = a2; if (m1 > m2) a1 = a2 - 1;
+    const ini = `${a1}-${String(m1).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`, fim = `${a2}-${String(m2).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
+    if (visto.has(ini)) return;
+    // título: o resto da linha, senão a próxima linha com texto de frase (até 3 linhas abaixo), senão a anterior
+    const mo = sa(l.t).match(re), resto = mo ? tituloDe(l.t.slice(mo.index + mo[0].length)) : "";
+    let tema = resto && resto.split(" ").length >= 3 && /[a-zà-ÿ]/.test(resto) ? resto : "";
+    for (let j = i + 1; !tema && j < Math.min(L.length, i + 4); j++) { const t = tituloDe(L[j].t), nn = sa(t); if (L[j].y - l.y > 60) break; if (!lixo(nn) && t.split(" ").length >= 2 && !re.test(nn)) tema = t; }
+    if (!tema && i > 0) { const t = tituloDe(L[i - 1].t), nn = sa(t); if (!lixo(nn) && t.split(" ").length >= 3 && !re.test(nn)) tema = t; }
+    if (!tema) return;
+    visto.add(ini); out.push({ ini, fim, tema });
+  });
+  return { semanas: out.sort((x, y) => x.ini < y.ini ? -1 : 1) };
+}
+return { lerFimDeSemanaGeral, lerEscalaGeral, lerSentinela, contaFds: conta };
 })();
 
 const Fo = (() => {// Porta de gerar_folhas.py (desenho da folha). P = { txt, rect, medir } (PDF ou SVG).
@@ -649,7 +676,7 @@ function desenharFolha(sem, nomes, congregacao, P) {
   y += 2 * ROW;
 
   y = faixa(y, "ESTUDO DE A SENTINELA", COR.sentinela);
-  bloco(y, 2 * ROW, [nomes.sent_tema || ""], X_TXT, { al: "l" });
+  bloco(y, 2 * ROW, quebra(nomes.sent_tema || "", true, FS, X_LAB - X_TXT - 12).slice(0, 3), X_TXT, { al: "l" });
   rotulo(X_LAB, base1(y), "Dirigente:"); nome("sent_dir", X_VAL, base1(y));
   rotulo(X_LAB, base1(y + ROW), "Leitor:"); nome("sent_leit", X_VAL, base1(y + ROW));
   y += 2 * ROW;
