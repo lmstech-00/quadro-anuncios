@@ -438,7 +438,7 @@ function linhas(paginas) {
       }
       if (f) fs.push(f);
       fs.forEach(f => { f.xc = (f.x0 + f.x1) / 2; f.n = sa(f.t); });
-      out.push({ y: l.y, fs, n: fs.map(f => f.n).join("  "), t: fs.map(f => f.t).join("  ") });
+      out.push({ y: l.y, fs, n: fs.map(f => f.n).join("  "), t: fs.map(f => f.t).join("  "), tam: Math.max(...l.its.map(i => i.fs)), x0: l.its[0].x, pag: paginas.indexOf(pag) });
     }
     dy += topo + 50;
   }
@@ -534,29 +534,44 @@ function lerEscalaGeral(paginas, ano) {
   }
   return { porData };
 }
-// A Sentinela (edição de estudo): "2-8 de março de 2027" / "30 de março–5 de abril" + título do artigo
+// A Sentinela (edição de estudo).
+// 1) Página do artigo: a semana vem no topo ("4-10 DE JANEIRO DE 2027") e o título é o texto de LETRA MAIOR da página.
+// 2) Plano B (sumário): "4-10 de janeiro de 2027" seguido do título.
 function lerSentinela(paginas, ano) {
-  const L = linhas(paginas), out = [], visto = new Set();
   const MS = "JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
   const re = new RegExp(`(\\d{1,2})\\s*(?:DE\\s+(${MS}))?\\s*(?:[-–—]|\\bA\\b)\\s*(\\d{1,2})\\s*(?:DE\\s+)?(${MS})(?:\\s*(?:DE\\s+)?(\\d{4}))?`);
   const mesN = m => MES[m.slice(0, 3)];
-  const lixo = n => !n || /ARTIGO DE ESTUDO|^CANTICO|^PAGINA|^\d+$|SEMANA DE|ESTUDO PARA|^TEXTO|^OBJETIVO|^SUMARIO|^INDICE|WWW\.|JW\.ORG|A SENTINELA|EDICAO DE ESTUDO/.test(n);
-  const tituloDe = t => t.replace(/\s{2,}/g, " ").replace(/\s*\bP[ÁA]G(INA|\.)?\s*\d*\s*$/i, "").replace(/^[\s.:–—-]+|[\s.:–—-]*\d*$/g, "").trim();
-  L.forEach((l, i) => {
-    const n = l.n.replace(/\s+/g, " "), m = n.match(re); if (!m) return;
-    const a = m[5] ? +m[5] : null, m2 = mesN(m[4]), m1 = m[2] ? mesN(m[2]) : m2;
-    let a2 = a || ano, a1 = a2; if (m1 > m2) a1 = a2 - 1;
-    const ini = `${a1}-${String(m1).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`, fim = `${a2}-${String(m2).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
-    if (visto.has(ini)) return;
-    // título: o resto da linha, senão a próxima linha com texto de frase (até 3 linhas abaixo), senão a anterior
-    const mo = sa(l.t).match(re), resto = mo ? tituloDe(l.t.slice(mo.index + mo[0].length)) : "";
-    let tema = resto && resto.split(" ").length >= 3 && /[a-zà-ÿ]/.test(resto) ? resto : "";
-    for (let j = i + 1; !tema && j < Math.min(L.length, i + 4); j++) { const t = tituloDe(L[j].t), nn = sa(t); if (L[j].y - l.y > 60) break; if (!lixo(nn) && t.split(" ").length >= 2 && !re.test(nn)) tema = t; }
-    if (!tema && i > 0) { const t = tituloDe(L[i - 1].t), nn = sa(t); if (!lixo(nn) && t.split(" ").length >= 3 && !re.test(nn)) tema = t; }
-    if (!tema) return;
-    visto.add(ini); out.push({ ini, fim, tema });
+  const lixo = n => !n || /ARTIGO DE ESTUDO|ESTUDOS? PARA|^CANTICO|^PAGINA|^\d+$|SEMANAS? DE\s*$|^TEXTO|^OBJETIVO|^SUMARIO|^INDICE|^NESTE NUMERO|WWW\.|JW\.ORG|A SENTINELA|EDICAO DE ESTUDO|^\d+\.\s/.test(n);
+  const limpa = t => t.replace(/\s{2,}/g, " ").replace(/\s*\bP[ÁA]G(INA|\.)?\s*\d*\s*$/i, "").replace(/^[\s.:–—-]+|[\s.:–—-]*\d*$/g, "").trim();
+  const junta = ls => ls.reduce((a, t) => !a ? t : /[A-Za-zÀ-ÿ]-$/.test(a) ? a.slice(0, -1) + t : a + " " + t, "");
+  const semana = m => { const a = m[5] ? +m[5] : ano, m2 = mesN(m[4]), m1 = m[2] ? mesN(m[2]) : m2, a1 = m1 > m2 ? a - 1 : a;
+    return { ini: `${a1}-${String(m1).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`, fim: `${a}-${String(m2).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}` }; };
+  const artigos = {}, sumario = {};
+  paginas.forEach(pag => {
+    const L = linhas([pag]); if (!L.length) return;
+    const datas = L.map((l, i) => ({ l, i, m: l.n.replace(/\s+/g, " ").match(re) })).filter(x => x.m);
+    if (!datas.length) return;
+    // 1) artigo: data perto do topo e título em letra bem maior que o texto comum
+    const topo = datas[0], corpo = L.filter(l => !re.test(l.n.replace(/\s+/g, " ")));
+    const comum = corpo.map(l => l.tam).sort((a, b) => a - b)[Math.floor(corpo.length / 2)] || 10;
+    const grandes = corpo.filter(l => l.tam >= comum * 1.6 && !lixo(sa(limpa(l.t))));
+    if (datas.length <= 2 && grandes.length) {
+      const maior = Math.max(...grandes.map(l => l.tam)), tit = grandes.filter(l => l.tam >= maior * 0.9).sort((a, b) => a.y - b.y);
+      const bloco = [tit[0]]; for (const l of tit.slice(1)) { if (l.y - bloco[bloco.length - 1].y > 2.2 * maior) break; bloco.push(l); }
+      const tema = limpa(junta(bloco.map(l => limpa(l.t))));
+      const w = semana(topo.m); if (tema && !artigos[w.ini]) { artigos[w.ini] = { ...w, tema }; return; }
+    }
+    // 2) sumário: cada data seguida do título
+    for (const { l, i, m } of datas) {
+      const w = semana(m); if (sumario[w.ini]) continue;
+      const mo = sa(l.t).match(re), resto = mo ? limpa(l.t.slice(mo.index + mo[0].length)) : "";
+      let tema = resto && resto.split(" ").length >= 3 && /[a-zà-ÿ]/.test(resto) && !lixo(sa(resto)) ? resto : "";
+      if (!tema) { const prox = []; for (let j = i + 1; j < Math.min(L.length, i + 5); j++) { const t = limpa(L[j].t), nn = sa(t); if (L[j].y - l.y > 70 || re.test(nn.replace(/\s+/g, " "))) break; if (lixo(nn)) { if (prox.length) break; continue; } if (/[a-zà-ÿ]/.test(t)) prox.push(t); else if (prox.length) break; } tema = junta(prox); }
+      if (tema && tema.split(" ").length >= 2) sumario[w.ini] = { ...w, tema };
+    }
   });
-  return { semanas: out.sort((x, y) => x.ini < y.ini ? -1 : 1) };
+  const todas = { ...sumario, ...artigos };   // a página do artigo vale mais que o sumário
+  return { semanas: Object.values(todas).sort((x, y) => x.ini < y.ini ? -1 : 1) };
 }
 return { lerFimDeSemanaGeral, lerEscalaGeral, lerSentinela, contaFds: conta };
 })();

@@ -232,7 +232,7 @@ dialog::backdrop{background:#0008}
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=12"></script>
+<script src="lib.js?v=13"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -438,7 +438,10 @@ const FL = (() => {
         : nFds > 0 && !comFds ? ` Atenção: o fim de semana tem datas de ${br(datasFds[0])} a ${br(datasFds[datasFds.length - 1])}, mas nenhuma cai nas semanas da apostila (${F[0].sem.datas.toLowerCase()} a ${F[F.length - 1].sem.datas.toLowerCase()}). Confira o ano e a apostila.`
         : nFds > 0 ? ` Fim de semana: ${nFds} datas, preenchidas em ${comFds} semana(s).` : "";
       aplicaFixos(true);
-      const comEsc = F.filter(f => f.nomes.sent_leit).length, comSent = F.filter(f => f.nomes.sent_tema).length;
+      // limpa temas errados de leituras antigas (cabeçalho do sumário no lugar do título)
+      F.forEach(f => { if (/ESTUDOS? PARA (AS|A) SEMANAS? DE\s*$|^ARTIGOS? DE ESTUDO/i.test((f.nomes.sent_tema || "").trim())) f.nomes.sent_tema = ""; });
+      const temas = new Set(sentinela ? sentinela.semanas.map(x => x.tema) : []);
+      const comEsc = F.filter(f => f.nomes.sent_leit).length, comSent = F.filter(f => temas.has(f.nomes.sent_tema)).length;
       const avSent = nSent === 0 ? " Atenção: não encontrei semanas de estudo no arquivo de A Sentinela — veja \"Ver texto lido\"." : nSent > 0 ? ` A Sentinela: ${nSent} artigo(s), tema em ${comSent} semana(s).` : "";
       const avEsc = nEsc === 0 ? " Atenção: não encontrei datas na escala de leitores — veja \"Ver texto lido\"." : nEsc > 0 ? ` Escala: ${nEsc} datas, leitor em ${comEsc} semana(s).` : "";
       msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + avEsc + avSent + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0 || nSent === 0 || (nSent > 0 && !comSent)); desenhar(); guardar();
