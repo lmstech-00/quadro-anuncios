@@ -1,5 +1,43 @@
 // Quadro de avisos — leitura dos PDFs e desenho das folhas (mesma lógica dos editores originais).
 const Lib = (() => {
+// Aparência editável de cada folha: [chave, rótulo no app, padrão, tipo] — t = texto ("|" quebra a linha), c = cor, v = mostrar, n = tamanho da letra
+const ESTILOS = {
+  folhas: [
+    ["t_titulo", "Título", "REUNIÕES SEMANA", "t"], ["t_sub", "Subtítulo", "REUNIÃO VIDA E MINISTÉRIO CRISTÃO", "t"],
+    ["t_tesouros", "Faixa 1", "TESOUROS DA PALAVRA DE DEUS", "t"], ["t_ministerio", "Faixa 2", "FAÇA SEU MELHOR NO MINISTÉRIO", "t"], ["t_vida", "Faixa 3", "NOSSA VIDA CRISTÃ", "t"],
+    ["t_presidente", "Rótulo do presidente", "Presidente:", "t"], ["t_oracao", "Rótulo da oração", "Oração:", "t"], ["t_dirigente", "Rótulo do dirigente", "Dirigente:", "t"], ["t_leitor", "Rótulo do leitor", "Leitor:", "t"],
+    ["t_cantico", "Palavra antes do número do cântico", "Cântico", "t"], ["t_com_ini", "Comentários iniciais", "Comentários iniciais", "t"], ["t_com_fim", "Comentários finais", "Comentários finais", "t"],
+    ["t_fds", "Título do fim de semana", "REUNIÃO DO FIM DE SEMANA", "t"], ["t_semana", "Rótulo da semana", "SEMANA", "t"],
+    ["t_discurso", "Faixa do discurso", "DISCURSO PÚBLICO", "t"], ["t_tema", "Rótulo do tema", "Tema:", "t"], ["t_orad_cong", "Rótulo orador/congregação", "Orador /|Congregação|:", "t"],
+    ["t_sentinela", "Faixa de A Sentinela", "ESTUDO DE A SENTINELA", "t"], ["t_enviado", "Faixa do orador enviado", "ORADOR ENVIADO", "t"], ["t_orad_env", "Rótulo do orador enviado", "Orador:|Congregação|:", "t"],
+    ["c_tesouros", "Faixa 1", "#329598", "c"], ["c_ministerio", "Faixa 2", "#BF8F00", "c"], ["c_vida", "Faixa 3", "#BE3300", "c"],
+    ["c_discurso", "Discurso público", "#BFBFBF", "c"], ["c_sentinela", "A Sentinela", "#FF9900", "c"], ["c_orador", "Orador enviado", "#00B0F0", "c"],
+    ["c_faixa_txt", "Texto das faixas", "#FFFFFF", "c"], ["c_texto", "Texto e nomes", "#000000", "c"], ["c_rotulo", "Rótulos", "#7F7F7F", "c"],
+    ["v_congregacao", "Nome da congregação", true, "v"], ["v_canticos", "Cânticos", true, "v"], ["v_fds", "Reunião do fim de semana", true, "v"],
+    ["v_discurso", "Discurso público", true, "v"], ["v_sentinela", "Estudo de A Sentinela", true, "v"], ["v_enviado", "Orador enviado", true, "v"],
+    ["escala", "Tamanho da letra", 1, "n"],
+  ],
+  indicadores: [
+    ["h_mes", "Coluna do mês", "MÊS", "t"], ["h_semana", "Coluna da semana", "SEMANA", "t"], ["h_ind", "Coluna dos indicadores", "INDICADORES", "t"],
+    ["h_mic", "Coluna dos microfones", "MICROFONES VOLANTES", "t"], ["h_palco", "Coluna do palco", "MICROFONES VOLANTES|DO PALCO", "t"],
+    ["c_titulo", "Faixa do título", "#8EAADB", "c"], ["c_cab", "Cabeçalho", "#B4C6E7", "c"], ["c_corpo", "Corpo da tabela", "#D9E2F3", "c"],
+    ["c_amarelo", "Semana de assembleia", "#FFFF00", "c"], ["c_linha", "Linhas", "#000000", "c"], ["c_texto", "Texto", "#000000", "c"],
+    ["escala", "Tamanho da letra", 1, "n"],
+  ],
+  campo: [
+    ["t_semana", "Título da semana", "SERVIÇO DE CAMPO DURANTE A SEMANA", "t"], ["t_sab", "Título dos sábados", "SERVIÇO DE CAMPO AOS SÁBADOS (TODOS OS GRUPOS)", "t"], ["t_dom", "Título dos domingos", "SERVIÇO DE CAMPO AOS DOMINGOS", "t"],
+    ["h_dia", "Coluna dia da semana", "DIA DA SEMANA", "t"], ["h_dir", "Coluna dirigente", "DIRIGENTE", "t"], ["h_local", "Coluna local", "LOCAL DA CONSIDERAÇÃO", "t"],
+    ["h_mes", "Coluna mês", "MÊS", "t"], ["h_sabado", "Coluna sábado", "SÁBADO", "t"], ["h_hora", "Coluna horário", "HORÁRIO", "t"],
+    ["h_grupo", "Coluna grupo", "GRUPO / SUPERINTENDENTE", "t"], ["h_casa", "Coluna local/casa", "LOCAL / CASA", "t"],
+    ["c_faixa", "Faixas e cabeçalhos", "#B4C6E7", "c"], ["c_corpo", "Corpo", "#D9E2F3", "c"], ["c_vao", "Espaço entre blocos", "#FFFFFF", "c"], ["c_linha", "Linhas", "#000000", "c"], ["c_texto", "Texto", "#000000", "c"],
+    ["v_semana", "Durante a semana", true, "v"], ["v_sab", "Sábados", true, "v"], ["v_dom", "Domingos", true, "v"], ["v_rodape", "Rodapé", true, "v"],
+    ["escala", "Tamanho da letra", 1, "n"],
+  ],
+};
+// lê a aparência: o que a pessoa mudou, senão o padrão
+const estiloDe = (qual, E) => { const d = {}; for (const [k, , v] of ESTILOS[qual]) d[k] = v; E = E || {}; return k => (k in E && E[k] !== null && !(typeof d[k] === "string" && d[k].startsWith("#") && !E[k])) ? E[k] : d[k]; };
+// muda o tamanho de todas as letras sem mexer nas posições
+const comEscala = (P, k) => !k || k === 1 ? P : { ...P, medir: (s, b, t) => P.medir(s, b, t * k), txt: (x, y, s, b, t, c, a, i) => P.txt(x, y, s, b, t * k, c, a, i) };
 const E = (() => {// Porta de extrair.py: lê a apostila a partir dos itens de texto do pdf.js.
 const MESES = "JANEIRO|FEVEREIRO|MARÇO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO";
 const LIMITE_COLUNAS = 247, TOPO_CORPO = 62, BASE_CORPO = 604, GAP_ESPACO = 1.2;
@@ -606,8 +644,11 @@ function montaDesc(it) {
   return `${mins} ${ps.join(" ")}`.trim();
 }
 
-function desenharFolha(sem, nomes, congregacao, P) {
+function desenharFolha(sem, nomes, congregacao, P, E) {
   nomes = nomes || {};
+  const e = estiloDe("folhas", E); P = comEscala(P, +e("escala"));
+  const COR = { tesouros: e("c_tesouros"), ministerio: e("c_ministerio"), vida: e("c_vida"), discurso: e("c_discurso"), sentinela: e("c_sentinela"), orador: e("c_orador") };
+  const PRETO = e("c_texto"), CINZA = e("c_rotulo"), BRANCO = e("c_faixa_txt"), L = k => String(e(k)).split("|");
   const quebra = (texto, bold, tam, largura) => {
     const linhas = []; let atual = null;
     for (const p of texto.split(" ")) {
@@ -636,72 +677,77 @@ function desenharFolha(sem, nomes, congregacao, P) {
     else if ([4, 5, 6].includes(n)) {
       if (par) { nome(`n${n}a`, X_N1R, b, "r"); txt(X_SLASH, b, "/", true, FS, PRETO, "c"); nome(`n${n}b`, X_VAL, b); }
       else nome(`n${n}a`, X_VAL, b);
-    } else if (n === 8) { rotulo(X_LAB, b, "Dirigente:"); nome("dir", X_VAL, b); }
+    } else if (n === 8) { rotulo(X_LAB, b, e("t_dirigente")); nome("dir", X_VAL, b); }
     if (n === 3) { txt(X_COL, b, montaDesc(it)); return y + ROW; }
     y += ROW;
     let linhas = quebra(montaDesc(it), false, FS, WRAP_DESC); if (!linhas.length) linhas = [""];
     const h = Math.max(n === 2 ? 2 * ROW : ROW, 10.8 + (linhas.length - 1) * LEAD + 4.2);
     linhas.forEach((ln, i) => txt(X_TXT, y + 10.8 + i * LEAD, ln));
-    if (n === 8) { rotulo(X_LAB, y + 10.8, "Leitor:"); nome("leit", X_VAL, y + 10.8); }
+    if (n === 8) { rotulo(X_LAB, y + 10.8, e("t_leitor")); nome("leit", X_VAL, y + 10.8); }
     return y + h;
   };
 
   const datas = fmtDatas(sem.datas), itens = {}; sem.itens.forEach(it => { itens[it.num] = it; });
-  txt(X_CENTRO, Y(191.8), "REUNIÕES SEMANA", true, FS_TIT1, PRETO, "c");
+  txt(X_CENTRO, Y(191.8), e("t_titulo"), true, FS_TIT1, PRETO, "c");
   txt(X_CENTRO, Y(219.8), datas, true, FS_TIT2, PRETO, "c");
-  txt(X_CENTRO, Y(261.8), "REUNIÃO VIDA E MINISTÉRIO CRISTÃO", true, FS_TIT3, PRETO, "c");
-  txt(X_TXT, Y(310.5), congregacao, true, FS_CONG);
+  txt(X_CENTRO, Y(261.8), e("t_sub"), true, FS_TIT3, PRETO, "c");
+  if (e("v_congregacao")) txt(X_TXT, Y(310.5), congregacao, true, FS_CONG);
   txt(X_TXT, Y(374.8), datas, true);
   txt(X_COL, Y(369.8), nomeLeitura(sem.leitura), true);
-  rotulo(X_LAB, Y(369.8), "Presidente:"); nome("pres", X_VAL, Y(369.8));
-  if (sem.cantico_inicial) txt(X_TXT, Y(398.2), `Cântico ${sem.cantico_inicial}`);
-  rotulo(X_LAB, Y(398.2), "Oração:"); nome("orac", X_VAL, Y(398.2));
-  txt(X_TXT, Y(428.0), `Comentários iniciais (${sem.min_iniciais} min)`);
+  rotulo(X_LAB, Y(369.8), e("t_presidente")); nome("pres", X_VAL, Y(369.8));
+  if (sem.cantico_inicial && e("v_canticos")) txt(X_TXT, Y(398.2), `${e("t_cantico")} ${sem.cantico_inicial}`);
+  rotulo(X_LAB, Y(398.2), e("t_oracao")); nome("orac", X_VAL, Y(398.2));
+  txt(X_TXT, Y(428.0), `${e("t_com_ini")} (${sem.min_iniciais} min)`);
 
   let y = Y(437);
-  y = faixa(y, "TESOUROS DA PALAVRA DE DEUS", COR.tesouros);
+  y = faixa(y, e("t_tesouros"), COR.tesouros);
   for (const n of [1, 2, 3]) if (itens[n]) y = parte(y, itens[n]);
-  y = faixa(y, "FAÇA SEU MELHOR NO MINISTÉRIO", COR.ministerio);
+  y = faixa(y, e("t_ministerio"), COR.ministerio);
   for (const n of [4, 5, 6]) if (itens[n]) y = parte(y, itens[n]);
-  y = faixa(y, "NOSSA VIDA CRISTÃ", COR.vida);
-  if (sem.cantico_meio) txt(X_TXT, y + 10.7, `Cântico ${sem.cantico_meio}`);
+  y = faixa(y, e("t_vida"), COR.vida);
+  if (sem.cantico_meio && e("v_canticos")) txt(X_TXT, y + 10.7, `${e("t_cantico")} ${sem.cantico_meio}`);
   y += ROW;
   for (const n of [7, 8]) if (itens[n]) y = parte(y, itens[n]);
 
   let b = base1(y);
-  txt(X_TXT, b, `Comentários finais (${sem.min_finais} min)`);
-  rotulo(X_LAB, b, "Presidente:"); nome("pres_fim", X_VAL, b);
+  txt(X_TXT, b, `${e("t_com_fim")} (${sem.min_finais} min)`);
+  rotulo(X_LAB, b, e("t_presidente")); nome("pres_fim", X_VAL, b);
   y += ROW; b = base1(y);
-  if (sem.cantico_final) txt(X_TXT, b, `Cântico ${sem.cantico_final}`);
-  rotulo(X_LAB, b, "Oração:"); nome("orac_fim", X_VAL, b);
+  if (sem.cantico_final && e("v_canticos")) txt(X_TXT, b, `${e("t_cantico")} ${sem.cantico_final}`);
+  rotulo(X_LAB, b, e("t_oracao")); nome("orac_fim", X_VAL, b);
   y += 2 * ROW;
+  if (!e("v_fds")) return y;
 
-  txt(X_CENTRO, base1(y, ROW, FS_FDS), "REUNIÃO DO FIM DE SEMANA", true, FS_FDS, PRETO, "c");
+  txt(X_CENTRO, base1(y, ROW, FS_FDS), e("t_fds"), true, FS_FDS, PRETO, "c");
   y += ROW; b = base1(y);
-  txt(X_TXT, b, "SEMANA", true);
+  txt(X_TXT, b, e("t_semana"), true);
   txt(X(680) - P.medir(datas, true, FS), b, datas, true);
-  rotulo(X_N1R, b, "Presidente:", FS_PRES_FDS, "r"); nome("fds_pres", X_VAL, b);
+  rotulo(X_N1R, b, e("t_presidente"), FS_PRES_FDS, "r"); nome("fds_pres", X_VAL, b);
   y += ROW;
 
-  y = faixa(y, "DISCURSO PÚBLICO", COR.discurso);
-  rotulo(X_TEMA_LAB, base1(y, 2 * ROW), "Tema:", FS, "c");
-  bloco(y, 2 * ROW, quebra(nomes.disc_tema || "", true, FS, TEMA_W), X_TEMA_C);
-  bloco(y, 2 * ROW, ["Orador /", "Congregação", ":"], X_ORAD_C, { cor: CINZA });
-  bloco(y, 2 * ROW, [nomes.disc_orad || ""], X_ORAD_VAL);
-  y += 2 * ROW;
-
-  y = faixa(y, "ESTUDO DE A SENTINELA", COR.sentinela);
-  bloco(y, 2 * ROW, quebra(nomes.sent_tema || "", true, FS, X_LAB - X_TXT - 12).slice(0, 3), X_TXT, { al: "l" });
-  rotulo(X_LAB, base1(y), "Dirigente:"); nome("sent_dir", X_VAL, base1(y));
-  rotulo(X_LAB, base1(y + ROW), "Leitor:"); nome("sent_leit", X_VAL, base1(y + ROW));
-  y += 2 * ROW;
-
-  y = faixa(y, "ORADOR ENVIADO", COR.orador);
-  rotulo(X_TEMA_LAB, base1(y, 2 * ROW), "Tema:", FS, "c");
-  bloco(y, 2 * ROW, quebra(nomes.env_tema || "", true, FS, TEMA_W), X_TEMA_C);
-  bloco(y, 2 * ROW, ["Orador:", "Congregação", ":"], X_ORAD_L, { cor: CINZA, al: "l", offs: [10.0, 20.4, 29.7] });
-  bloco(y, 2 * ROW, [nomes.env_orad || ""], X_ORAD_VAL);
-  y += 2 * ROW;
+  if (e("v_discurso")) {
+    y = faixa(y, e("t_discurso"), COR.discurso);
+    rotulo(X_TEMA_LAB, base1(y, 2 * ROW), e("t_tema"), FS, "c");
+    bloco(y, 2 * ROW, quebra(nomes.disc_tema || "", true, FS, TEMA_W), X_TEMA_C);
+    bloco(y, 2 * ROW, L("t_orad_cong"), X_ORAD_C, { cor: CINZA });
+    bloco(y, 2 * ROW, [nomes.disc_orad || ""], X_ORAD_VAL);
+    y += 2 * ROW;
+  }
+  if (e("v_sentinela")) {
+    y = faixa(y, e("t_sentinela"), COR.sentinela);
+    bloco(y, 2 * ROW, quebra(nomes.sent_tema || "", true, FS, X_LAB - X_TXT - 12).slice(0, 3), X_TXT, { al: "l" });
+    rotulo(X_LAB, base1(y), e("t_dirigente")); nome("sent_dir", X_VAL, base1(y));
+    rotulo(X_LAB, base1(y + ROW), e("t_leitor")); nome("sent_leit", X_VAL, base1(y + ROW));
+    y += 2 * ROW;
+  }
+  if (e("v_enviado")) {
+    y = faixa(y, e("t_enviado"), COR.orador);
+    rotulo(X_TEMA_LAB, base1(y, 2 * ROW), e("t_tema"), FS, "c");
+    bloco(y, 2 * ROW, quebra(nomes.env_tema || "", true, FS, TEMA_W), X_TEMA_C);
+    const lo = L("t_orad_env"); bloco(y, 2 * ROW, lo, X_ORAD_L, { cor: CINZA, al: "l", offs: lo.length === 3 ? [10.0, 20.4, 29.7] : null });
+    bloco(y, 2 * ROW, [nomes.env_orad || ""], X_ORAD_VAL);
+    y += 2 * ROW;
+  }
   return y;
 }
 
@@ -756,7 +802,9 @@ function lerIndicadores(pag) {
     linhas: w.linhas.map(r => { const l = r.l.sort((a, b) => a.y - b.y).map(x => x.s); return { i1: (l[0] || "").replace(/\s*\/\s*$/, ""), i2: l[1] || "", mic: r.mic, palco: r.palco }; }) })) };
 }
 
-function desenharIndicadores(dado, P) {
+function desenharIndicadores(dado, P, E) {
+  const e = estiloDe("indicadores", E); P = comEscala(P, +e("escala"));
+  const COR = { titulo: e("c_titulo"), cab: e("c_cab"), corpo: e("c_corpo"), amarelo: e("c_amarelo"), linha: e("c_linha"), texto: e("c_texto") };
   const semanas = dado.semanas, R = 2 * semanas.length;
   const pitch = R > 32 ? (835.25 - T0) / R : PITCH, fim = T0 + pitch * R;
   const linha = (x0, x1, yc) => P.rect(x0, yc - 0.75, x1 - x0, 1.5, COR.linha);
@@ -764,9 +812,8 @@ function desenharIndicadores(dado, P) {
   P.rect(14.6, 44.4, 565.7, 38.3, COR.cab);
   P.rect(14.6, 82.6, 565.7, fim + 0.75 - 82.6, COR.corpo);
   P.txt(297.65, 30.4, dado.titulo, true, 16.2, COR.texto, "c");
-  const cab = [[27.65, "MÊS"], [76.5, "SEMANA"], [183.35, "INDICADORES"], [321.8, "MICROFONES VOLANTES"]];
-  cab.forEach(([x, s]) => P.txt(x, 67.3, s, true, 10.6, COR.texto, "c"));
-  P.txt(498.6, 60.8, "MICROFONES VOLANTES", true, 10.6, COR.texto, "c"); P.txt(498.7, 74.0, "DO PALCO", true, 10.6, COR.texto, "c");
+  const col = (x, s, xc = x) => { const ls = String(s).split("|"); ls.forEach((t, i) => P.txt(xc, 67.3 + (i - (ls.length - 1) / 2) * 13.2, t, true, 10.6, COR.texto, "c")); };
+  col(27.65, e("h_mes")); col(76.5, e("h_semana")); col(183.35, e("h_ind")); col(321.8, e("h_mic")); col(498.6, e("h_palco"));
 
   const mesDe = w => +w.data.slice(3, 5);
   semanas.forEach((w, m) => { if (w.assembleia) P.rect(40.3, T0 + 2 * m * pitch, 540, 2 * pitch + 0.75, COR.amarelo); });
@@ -984,7 +1031,9 @@ function lerCampo(paginas, opts = {}, atual = null) {
 }
 
 // P = { txt(x, baseline, s, bold, tam, cor, al, italico), rect(x, y, w, h, cor), medir(s, bold, tam) }
-function desenharCampo(d, P) {
+function desenharCampo(d, P, E) {
+  const e = estiloDe("campo", E); P = comEscala(P, +e("escala"));
+  const COR = { faixa: e("c_faixa"), corpo: e("c_corpo"), linha: e("c_linha"), texto: e("c_texto"), branco: e("c_vao") };
   const quebra = (texto, tam, larg, bold = true) => {
     const ls = []; let a = null;
     for (const p of String(texto || "").split(/\s+/).filter(Boolean)) { const c = a === null ? p : a + " " + p; if (a !== null && P.medir(c, bold, tam) > larg) { ls.push(a); a = p; } else a = c; }
@@ -1000,7 +1049,8 @@ function desenharCampo(d, P) {
   // alturas naturais (pt) e ajuste para ocupar a folha
   const H = { tit: 17.2, sec: 17.2, cab: 9.2, sem: 13.4, gap: 7.6, sab: 20, dom: 23.5 };
   const rodLs = quebra(d.rodape, 5.6, XR - X0 - 6, true).length;
-  const total = H.tit + 3 * (H.sec + H.cab) + Math.max(1, sem.length) * H.sem + 2 * H.gap + meses.reduce((a, m) => a + m.ls.length * H.sab, 0) + Math.max(0, meses.length - 1) * H.gap + (meses.length ? 0 : 20) + Math.max(1, dom.length) * H.dom + rodLs * 7 + 6;
+  const vS = e("v_semana"), vB = e("v_sab"), vD = e("v_dom"), vR = e("v_rodape");
+  const total = H.tit + (vS + vB + vD) * (H.sec + H.cab) + (vS ? Math.max(1, sem.length) * H.sem + H.gap : 0) + (vB ? meses.reduce((a, m) => a + m.ls.length * H.sab, 0) + Math.max(0, meses.length - 1) * H.gap + (meses.length ? 0 : 20) + H.gap : 0) + (vD ? Math.max(1, dom.length) * H.dom : 0) + (vR ? rodLs * 7 + 4 : 0) + 6;
   const vy = Math.max(0.55, Math.min(1.3, (835 - 6) / total));
   for (const c in H) H[c] *= vy;
   let y = 6;
@@ -1009,8 +1059,9 @@ function desenharCampo(d, P) {
   hl(X0, XR, y);
   let y0 = faixa(H.tit, COR.faixa); meio((X0 + XR) / 2, y0 + H.tit / 2, d.titulo || TITULO, 13);
   // ---- durante a semana
-  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO DURANTE A SEMANA", 11);
-  y0 = faixa(H.cab, COR.faixa); [[X(75), "DIA DA SEMANA"], [X(355), "DIRIGENTE"], [X(525), "LOCAL DA CONSIDERAÇÃO"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
+  if (vS) {
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, e("t_semana"), 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(75), e("h_dia")], [X(355), e("h_dir")], [X(525), e("h_local")]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
   vl(XL, y0, y0 + H.cab);
   const ys = y, n = Math.max(1, sem.length);
   P.rect(X0, y, XR - X0, n * H.sem, COR.corpo);
@@ -1026,10 +1077,12 @@ function desenharCampo(d, P) {
   y += n * H.sem;
   vl(X(147), ys, y, 0.6); vl(XL, ys, y);
   meio((XL + XR) / 2, (ys + y) / 2, d.semana.local, 6.8, XR - XL - 6);
-  hl(X0, XR, y); faixa(H.gap, COR.branco);
+  hl(X0, XR, y); if (vB || vD) faixa(H.gap, COR.branco);
+  }
   // ---- sábados
-  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO AOS SÁBADOS (TODOS OS GRUPOS)", 11);
-  y0 = faixa(H.cab, COR.faixa); [[X(33), "MÊS"], [X(110), "SÁBADO"], [X(205), "HORÁRIO"], [X(355), "DIRIGENTE"], [X(525), "LOCAL DA CONSIDERAÇÃO"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
+  if (vB) {
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, e("t_sab"), 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(33), e("h_mes")], [X(110), e("h_sabado")], [X(205), e("h_hora")], [X(355), e("h_dir")], [X(525), e("h_local")]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
   if (!meses.length) { P.rect(X0, y, XR - X0, H.sab, COR.corpo); y += H.sab; hl(X0, XR, y); }
   meses.forEach((g, gi) => {
     const yb = y, h = g.ls.length * H.sab;
@@ -1043,19 +1096,25 @@ function desenharCampo(d, P) {
     y += h; hl(X0, XR, y);
     if (gi < meses.length - 1) faixa(H.gap, COR.branco);
   });
-  faixa(H.gap, COR.branco);
+  if (vD) faixa(H.gap, COR.branco);
+  }
   // ---- domingos
-  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO AOS DOMINGOS", 11);
-  y0 = faixa(H.cab, COR.faixa); [[X(75), "HORÁRIO"], [X(300), "GRUPO / SUPERINTENDENTE"], [X(525), "LOCAL / CASA"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 7.2));
+  if (vD) {
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, e("t_dom"), 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(75), e("h_hora")], [X(300), e("h_grupo")], [X(525), e("h_casa")]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 7.2));
   const nd = Math.max(1, dom.length);
   P.rect(X0, y, XR - X0, nd * H.dom, COR.corpo);
   dom.forEach((r, i) => { const yc = y + (i + 0.5) * H.dom; meio(X(75), yc, r.hora, 7.2); meio(X(300), yc, r.grupo, 6.8, X(450) - X(150)); meio((XL + XR) / 2, yc, r.local, 5.9, XR - XL - 4, 7); });
   y += nd * H.dom; hl(X0, XR, y);
+  }
   // ---- rodapé
+  if (vR) {
   const rl = quebra(d.rodape, 5.6, XR - X0 - 6, true), hr = rl.length * 7 + 4;
   P.rect(X0, y, XR - X0, hr, COR.corpo);
   rl.forEach((l, i) => P.txt(X0 + 2, y + 7 + i * 7, l, true, 5.6, COR.texto, "l", true));
-  y += hr; hl(X0, XR, y, 1.2);
+  y += hr;
+  }
+  hl(X0, XR, y, 1.2);
   vl(X0, 6, y, 1.2); vl(XR, 6, y, 1.2); hl(X0, XR, 6, 1.2);
   return y;
 }
@@ -1114,5 +1173,5 @@ const linhasDeTexto = txt => String(txt || "").split(/\r?\n/).map(l => l.split(/
 return { criaBase, completa, separaLista, nomesDeLinhas, linhasDeTexto };
 })();
 
-return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM };
+return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM, ESTILOS };
 })();

@@ -85,6 +85,11 @@ dialog::backdrop{background:#0008}
 .slotA{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .slotA small{display:block;color:var(--mut)}.slotA .nomes{font-size:13px;color:var(--ok);overflow-wrap:anywhere}
 .res li{margin:3px 0}.res .err{color:var(--err)}
+details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px;padding:8px 12px}details.est summary{font-weight:600}
+.estG h4{margin:12px 0 4px;font-size:13px;color:var(--mut);text-transform:none}
+.estL.t{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 10px}.estL.t input{width:100%;background:var(--card);border:1px solid var(--bd);border-radius:5px;padding:5px 7px}
+.estL.c,.estL.v{display:flex;flex-wrap:wrap;gap:8px 16px}.cor{display:flex;align-items:center;gap:6px;font-size:13px}.cor input{width:38px;height:30px;padding:0;border:1px solid var(--bd);border-radius:6px;background:none}
+.estL.n input[type=range]{width:min(320px,80vw);display:block}
 .arq{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--bd);margin-top:8px;padding-top:8px}
 .arqN b{overflow-wrap:anywhere;font-size:14px}.arqN small{display:block;color:var(--mut)}.arqB{display:flex;gap:6px}
 .okv{color:var(--ok);font-size:13px;font-weight:600}.errv{color:var(--err);font-size:13px;font-weight:600}
@@ -162,6 +167,7 @@ dialog::backdrop{background:#0008}
  <div class="top">
   <details id="f_det"><summary>Arquivos e opções</summary><div>
    <div class="msg">Os arquivos ficam na aba <a href="#arquivos">Arquivos</a>.</div>
+   <details class="est"><summary>Aparência e textos da folha</summary><div id="f_est"></div></details>
    <div class="row cfg">
     <label>Ano <input id="f_ano" type="number" inputmode="numeric" style="width:84px"></label>
     <label>Congregação <input id="f_cong" style="width:min(340px,72vw)"></label>
@@ -187,6 +193,7 @@ dialog::backdrop{background:#0008}
  <div class="top">
   <details id="i_det"><summary>Arquivos e opções</summary><div>
    <div class="msg">O arquivo da programação fica na aba <a href="#arquivos">Arquivos</a>.</div>
+   <details class="est"><summary>Aparência e textos da folha</summary><div id="i_est"></div></details>
    <div class="row cfg"><label>Título <input class="ti" id="i_titulo" style="width:min(380px,78vw)" oninput="IN.setTitulo(this.value)"></label></div>
    <div class="row">
     <button class="s" onclick="IN.salvarProjeto()">Salvar projeto</button>
@@ -208,6 +215,7 @@ dialog::backdrop{background:#0008}
  <div class="top">
   <details id="c_det"><summary>Arquivos e opções</summary><div>
    <div class="msg">O arquivo das saídas de campo fica na aba <a href="#arquivos">Arquivos</a>.</div>
+   <details class="est"><summary>Aparência e textos da folha</summary><div id="c_est"></div></details>
    <div class="row cfg"><label>Título <input class="ti" id="c_titulo" style="width:min(380px,78vw)" oninput="CP.set('titulo',this.value)"></label></div>
    <div class="row">
     <button class="s" onclick="CP.salvarProjeto()">Salvar projeto</button>
@@ -232,7 +240,7 @@ dialog::backdrop{background:#0008}
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=13"></script>
+<script src="lib.js?v=14"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -380,6 +388,29 @@ const App = {
     if (r.st === "nao") st.nao.add(v.toUpperCase());
     return v.toUpperCase();
   },
+  // aparência de cada folha (textos, cores, seções, letra), salva neste aparelho
+  estilo: {
+    get: q => ler("estilo_" + q) || {},
+    set(q, k, v) { const e = App.estilo.get(q); e[k] = v; gravar("estilo_" + q, e); },
+    trocar(q, e) { gravar("estilo_" + q, e || {}); },
+  },
+  painelEstilo(q, aoMudar) {
+    const box = $({ folhas: "f_est", indicadores: "i_est", campo: "c_est" }[q]), E = App.estilo.get(q), S = Lib.ESTILOS[q];
+    const val = (k, d) => k in E ? E[k] : d, grupo = (tipo, tit) => { const it = S.filter(x => x[3] === tipo); return it.length ? `<div class="estG"><h4>${tit}</h4><div class="estL ${tipo}">${it.map(campo).join("")}</div></div>` : ""; };
+    const campo = ([k, rot, d, tipo]) => {
+      const v = val(k, d), id = `es_${q}_${k}`;
+      if (tipo === "t") return `<label class="f" for="${id}">${rot}<input id="${id}" value="${esc(v)}" placeholder="${esc(d)}" oninput="App.mudaEstilo('${q}','${k}',this.value)"></label>`;
+      if (tipo === "c") return `<label class="cor" for="${id}"><input type="color" id="${id}" value="${esc(v)}" oninput="App.mudaEstilo('${q}','${k}',this.value)"> ${rot}</label>`;
+      if (tipo === "v") return `<label class="chk" for="${id}"><input type="checkbox" id="${id}" ${v ? "checked" : ""} onchange="App.mudaEstilo('${q}','${k}',this.checked)"> ${rot}</label>`;
+      return `<label class="f" for="${id}">${rot}: <b id="${id}_v">${Math.round(v * 100)}%</b><input type="range" id="${id}" min="0.8" max="1.3" step="0.05" value="${v}" oninput="$('${id}_v').textContent=Math.round(this.value*100)+'%';App.mudaEstilo('${q}','${k}',+this.value)"></label>`;
+    };
+    box.innerHTML = grupo("v", "Mostrar na folha") + grupo("t", "Textos (use | para quebrar a linha)") + grupo("c", "Cores") + grupo("n", "Letra") +
+      `<div class="row add"><button class="s" onclick="if(confirm('Voltar todos os textos, cores e seções desta folha ao padrão?')){App.estilo.trocar('${q}',{});App.painelEstilo('${q}');App._aoMudar['${q}']&&App._aoMudar['${q}']()}">Voltar ao padrão</button>
+       <span class="msg">As mudanças aparecem na prévia e ficam salvas neste aparelho.</span></div>`;
+    if (aoMudar) App._aoMudar[q] = aoMudar;
+  },
+  _aoMudar: {},
+  mudaEstilo(q, k, v) { App.estilo.set(q, k, v); clearTimeout(App._te); App._te = setTimeout(() => App._aoMudar[q] && App._aoMudar[q](), 150); },
   _prompt: null,
   instalar() { if (App._prompt) { App._prompt.prompt(); App._prompt = null; $("instalar").hidden = true; } },
 };
@@ -496,7 +527,7 @@ const FL = (() => {
   function previa() {
     clearTimeout(pt); pt = setTimeout(() => {
       if (!F.length || $("pF").hidden) return;
-      const P = Lib.paraSvg(medidor); Lib.desenharFolha(norm(F[cur]).sem, F[cur].nomes, $("f_cong").value, P); $("f_prev").innerHTML = P.svg();
+      const P = Lib.paraSvg(medidor); Lib.desenharFolha(norm(F[cur]).sem, F[cur].nomes, $("f_cong").value, P, App.estilo.get("folhas")); $("f_prev").innerHTML = P.svg();
     }, 120);
   }
   function norm(f) { const c = JSON.parse(JSON.stringify(f)); c.sem.itens.forEach(i => { i.paragrafos = (i.paragrafos || []).filter(p => String(p).trim()); }); return c; }
@@ -504,14 +535,14 @@ const FL = (() => {
   async function baixar(todas) {
     if (!F.length) { msg("Ainda não há semanas para gerar.", 1); return; }
     const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" }); const P = Lib.paraPdf(doc);
-    (todas ? F : [F[cur]]).forEach((f, i) => { if (i) doc.addPage(); const c = norm(f); Lib.desenharFolha(c.sem, c.nomes, $("f_cong").value, P); });
+    (todas ? F : [F[cur]]).forEach((f, i) => { if (i) doc.addPage(); const c = norm(f); Lib.desenharFolha(c.sem, c.nomes, $("f_cong").value, P, App.estilo.get("folhas")); });
     doc.setProperties({ title: "Reuniões da semana" });
     await App.salvarArquivo(todas ? "folhas_do_quadro.pdf" : "folha_" + F[cur].sem.datas.replace(/\W+/g, "_").toLowerCase() + ".pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
   }
-  const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, ano: $("f_ano").value })], { type: "application/json" }), msg);
+  const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, ano: $("f_ano").value, estilo: App.estilo.get("folhas") })], { type: "application/json" }), msg);
   async function abrirProjeto(f) {
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if (j.ano) $("f_ano").value = j.ano; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if (j.ano) $("f_ano").value = j.ano; if (j.estilo) { App.estilo.trocar("folhas", j.estilo); App.painelEstilo("folhas"); } desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
     catch (e) { msg("Esse arquivo não é um projeto das folhas.", 1); }
   }
   function limpar() { if (!confirm("Apagar todas as semanas das folhas neste aparelho?")) return; F = []; cur = 0; guardar(); desenhar(); msg(""); }
@@ -591,19 +622,19 @@ const IN = (() => {
   function previa() {
     clearTimeout(pt); pt = setTimeout(() => {
       if (!D.semanas.length || $("pI").hidden) return;
-      const P = Lib.paraSvg(() => 0); Lib.desenharIndicadores(D, P); $("i_prev").innerHTML = P.svg(595.32, 841.92);
+      const P = Lib.paraSvg(() => 0); Lib.desenharIndicadores(D, P, App.estilo.get("indicadores")); $("i_prev").innerHTML = P.svg(595.32, 841.92);
     }, 100);
   }
   async function baixar() {
     if (!D.semanas.length) { msg("Ainda não há semanas para gerar.", 1); return; }
     const doc = new window.jspdf.jsPDF({ unit: "pt", format: [595.32, 841.92] });
-    Lib.desenharIndicadores(D, Lib.paraPdf(doc)); doc.setProperties({ title: D.titulo });
+    Lib.desenharIndicadores(D, Lib.paraPdf(doc), App.estilo.get("indicadores")); doc.setProperties({ title: D.titulo });
     await App.salvarArquivo("programacao_indicadores_microfones.pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
   }
-  const salvarProjeto = () => App.salvarArquivo("projeto_indicadores.json", new Blob([JSON.stringify(D)], { type: "application/json" }), msg);
+  const salvarProjeto = () => App.salvarArquivo("projeto_indicadores.json", new Blob([JSON.stringify({ ...D, estilo: App.estilo.get("indicadores") })], { type: "application/json" }), msg);
   async function abrirProjeto(f) {
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.semanas)) throw 0; D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.semanas)) throw 0; if (j.estilo) { App.estilo.trocar("indicadores", j.estilo); App.painelEstilo("indicadores"); delete j.estilo; } D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
     catch (e) { msg("Esse arquivo não é um projeto de indicadores.", 1); }
   }
   function limpar() { if (!confirm("Apagar todas as semanas dos indicadores neste aparelho?")) return; D = { titulo: Lib.TITULO, semanas: [] }; guardar(); desenhar(); msg(""); }
@@ -685,16 +716,16 @@ const CP = (() => {
     $("c_form").innerHTML = h; previa();
   }
   let pt;
-  function previa() { clearTimeout(pt); pt = setTimeout(() => { if ($("pC").hidden) return; const P = Lib.paraSvg(medidor); Lib.desenharCampo(D, P); $("c_prev").innerHTML = P.svg(); }, 120); }
+  function previa() { clearTimeout(pt); pt = setTimeout(() => { if ($("pC").hidden) return; const P = Lib.paraSvg(medidor); Lib.desenharCampo(D, P, App.estilo.get("campo")); $("c_prev").innerHTML = P.svg(); }, 120); }
   async function baixar() {
     const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" });
-    Lib.desenharCampo(D, Lib.paraPdf(doc)); doc.setProperties({ title: D.titulo });
+    Lib.desenharCampo(D, Lib.paraPdf(doc), App.estilo.get("campo")); doc.setProperties({ title: D.titulo });
     await App.salvarArquivo("programacao_servico_de_campo.pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
   }
-  const salvarProjeto = () => App.salvarArquivo("projeto_campo.json", new Blob([JSON.stringify(D)], { type: "application/json" }), msg);
+  const salvarProjeto = () => App.salvarArquivo("projeto_campo.json", new Blob([JSON.stringify({ ...D, estilo: App.estilo.get("campo") })], { type: "application/json" }), msg);
   async function abrirProjeto(f) {
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!j.semana || !j.sabados || !Array.isArray(j.domingos)) throw 0; D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    try { const j = JSON.parse(await f.text()); if (!j.semana || !j.sabados || !Array.isArray(j.domingos)) throw 0; if (j.estilo) { App.estilo.trocar("campo", j.estilo); App.painelEstilo("campo"); delete j.estilo; } D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
     catch (e) { msg("Esse arquivo não é um projeto de saídas de campo.", 1); }
   }
   function limpar() { if (!confirm("Apagar a programação de saídas de campo neste aparelho?")) return; D = Lib.campoVazio(); guardar(); desenhar(); msg(""); }
@@ -881,6 +912,8 @@ const AQ = (() => {
   try { $("a_sdir").value = ler("sent_dir_fixo") || ""; } catch (e) {}
   return { salvaFixo, escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
 })();
+
+App.painelEstilo("folhas", () => FL.previa()); App.painelEstilo("indicadores", () => IN.previa()); App.painelEstilo("campo", () => CP.previa());
 
 /* ---------- início, instalação e offline ---------- */
 App.aba(location.hash.slice(1) || ler("quadro_aba") || "arquivos");
