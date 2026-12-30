@@ -338,10 +338,13 @@ const FL = (() => {
     if (k === "apostila") { const m = fs[0].name.match(/(\d{4})\d{2}/); if (m) $("f_ano").value = m[1]; }
   }
   async function lerPdfs() {
-    if (!arquivos.apostila) { msg("Escolha primeiro a apostila (mwb).", 1); return; }
-    $("f_ler").disabled = true; msg("Lendo os PDFs…");
+    const soNomes = !arquivos.apostila;
+    if (soNomes && !F.length) { msg("Escolha primeiro a apostila (mwb).", 1); return; }
+    if (soNomes && !Object.keys(arquivos).length) { msg("Escolha os arquivos que quer ler.", 1); return; }
+    $("f_ler").disabled = true; msg("Lendo os arquivos…");
     try {
-      const sems = Lib.extrairSemanas(await App.paginas(arquivos.apostila, t => msg("Apostila: " + t)));
+      // sem apostila: completa as semanas que já estão no app só com os documentos escolhidos
+      const sems = soNomes ? F.map(f => f.sem) : Lib.extrairSemanas(await App.paginas(arquivos.apostila, t => msg("Apostila: " + t)));
       if (!sems.length) throw new Error(arquivos.apostila.some(f => !ehPdf(f)) ? "não encontrei semanas nas fotos da apostila. Para a apostila, prefira o PDF (as fotos raramente ficam alinhadas o bastante)." : "não encontrei semanas nesse PDF. Confira se é a apostila Nossa Vida e Ministério Cristão.");
       const ano = +$("f_ano").value, pgs = {};
       const t = async k => { if (!arquivos[k]) return null; pgs[k] = await App.paginas(arquivos[k], x => msg(ROTULO[k] + ": " + x)); lido[k] = Lib.textoLayout(pgs[k]); return lido[k]; };
@@ -353,10 +356,16 @@ const FL = (() => {
       }
       $("f_vt").hidden = !Object.keys(lido).length;
       const D = new Lib.Designacoes(ano, { designacoes, fimDeSemana, escala });
-      F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0;
+      if (soNomes) F.forEach(f => { const n = D.daSemana(f.sem); for (const k in n) if (n[k]) f.nomes[k] = n[k]; });
+      else { F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0; }
+      const comFds = F.filter(f => f.nomes.disc_tema || f.nomes.disc_orad || f.nomes.fds_pres || f.nomes.env_orad).length;
       const foto = Object.values(arquivos).flat().some(f => !ehPdf(f));
-      const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele." : nFds > 0 ? ` Fim de semana: ${nFds} datas.` : "";
-      msg(`${F.length} semanas lidas.` + avFds + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0); desenhar(); guardar();
+      const datasFds = fimDeSemana ? [...new Set([...Object.keys(fimDeSemana.receber), ...Object.keys(fimDeSemana.enviar)])].sort() : [];
+      const br = k => k.slice(8) + "/" + k.slice(5, 7) + "/" + k.slice(0, 4);
+      const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele."
+        : nFds > 0 && !comFds ? ` Atenção: o fim de semana tem datas de ${br(datasFds[0])} a ${br(datasFds[datasFds.length - 1])}, mas nenhuma cai nas semanas da apostila (${F[0].sem.datas.toLowerCase()} a ${F[F.length - 1].sem.datas.toLowerCase()}). Confira o ano e a apostila.`
+        : nFds > 0 ? ` Fim de semana: ${nFds} datas, preenchidas em ${comFds} semana(s).` : "";
+      msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds)); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
     } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
     $("f_ler").disabled = false;
@@ -596,7 +605,11 @@ addEventListener("beforeinstallprompt", e => { e.preventDefault(); App._prompt =
 addEventListener("appinstalled", () => { $("instalar").hidden = true; });
 const rede = () => { $("offline").textContent = navigator.onLine ? "" : "sem internet (funciona igual)"; };
 addEventListener("online", rede); addEventListener("offline", rede); rede();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW:", e));
+if ("serviceWorker" in navigator) {
+  const tinha = !!navigator.serviceWorker.controller; let recarregou = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (tinha && !recarregou) { recarregou = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then(reg => reg.update()).catch(e => console.warn("SW:", e));
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 </script>
 </body>
