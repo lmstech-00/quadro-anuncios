@@ -509,7 +509,7 @@ function paraPdf(doc) {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   return {
     medir: (s, bold, tam) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(tam); return doc.getTextWidth(s); },
-    txt: (x, y, s, bold, tam, cor, al) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(tam); doc.setTextColor(...hex(cor)); doc.text(s, x, y, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); },
+    txt: (x, y, s, bold, tam, cor, al, it) => { doc.setFont("helvetica", (bold ? "bold" : "") + (it ? "italic" : "") || "normal"); doc.setFontSize(tam); doc.setTextColor(...hex(cor)); doc.text(s, x, y, { align: al === "r" ? "right" : al === "c" ? "center" : "left" }); },
     rect: (x, y, w, h, cor) => { doc.setFillColor(...hex(cor)); doc.rect(x, y, w, h, "F"); },
   };
 }
@@ -519,7 +519,7 @@ function paraSvg(medirDoc) {
   return {
     partes,
     medir: medirDoc,
-    txt: (x, y, s, bold, tam, cor, al) => partes.push(`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${tam}" font-weight="${bold ? 700 : 400}" fill="${cor}" text-anchor="${al === "r" ? "end" : al === "c" ? "middle" : "start"}" xml:space="preserve">${esc(s)}</text>`),
+    txt: (x, y, s, bold, tam, cor, al, it) => partes.push(`<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${tam}" font-weight="${bold ? 700 : 400}"${it ? ' font-style="italic"' : ""} fill="${cor}" text-anchor="${al === "r" ? "end" : al === "c" ? "middle" : "start"}" xml:space="preserve">${esc(s)}</text>`),
     rect: (x, y, w, h, cor) => partes.push(`<rect x="${x}" y="${y.toFixed(2)}" width="${w}" height="${h}" fill="${cor}"/>`),
     svg(w = 595.28, h = 841.89) { return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" font-family="Helvetica,Arial,'Liberation Sans',sans-serif"><rect width="${w}" height="${h}" fill="#fff"/>${partes.join("")}</svg>`; },
   };
@@ -609,5 +609,216 @@ function desenharIndicadores(dado, P) {
 return { lerIndicadores, desenharIndicadores, TITULO };
 })();
 
-return { ...E, ...D, ...Fo, ...I };
+const C = (() => {// "Programação de serviço de campo": leitura (PDF ou foto) e desenho no modelo da folha.
+const TITULO = "PROGRAMAÇÃO DE SERVIÇO DE CAMPO";
+const RODAPE = "MATEUS 28:18,20 \"Portanto, vão e façam discípulos de pessoas de todas as nações, batizando-as em nome do Pai, e do Filho, e do Espírito Santo, ensinando-as a obedecer a todas as coisas que lhes ordenei. E saibam que eu estou com vocês todos os dias, até o final do sistema de coisas\"";
+const MES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+const COR = { faixa: "#B4C6E7", corpo: "#D9E2F3", linha: "#000000", texto: "#000000", branco: "#FFFFFF" };
+const k = 565.7 / 593, X = px => 14.6 + (px - 3) * k;   // medidas tiradas da folha de referência (599 px de largura)
+const XL = X(455), XR = X(596), X0 = X(3);
+const sa = s => String(s || "").normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+const RE_HORA = /^\d{1,2}[:h.]\d{2}\D{0,3}$/, RE_DATA = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/;
+const RE_DIA = /^(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO)/;
+const hora = t => { const m = t.replace(/\s/g, "").match(/(\d{1,2})[:h.](\d{2})/); return m ? m[1].padStart(2, "0") + ":" + m[2] : t; };
+// Datas dos sábados: o OCR costuma ler "1/1" como "4" (07/11 -> 0741). Escolhe o sábado mais parecido,
+// preferindo o que vem 7 dias depois do anterior.
+const lev = (a, b) => { const m = a.length, n = b.length, d = [...Array(n + 1).keys()]; for (let i = 1; i <= m; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[n]; };
+const fmt = t => [t.getUTCDate(), t.getUTCMonth() + 1].map(x => String(x).padStart(2, "0")).join("/") + "/" + t.getUTCFullYear();
+function dataSabado(bruto, ano, ant) {
+  const m = bruto.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) { const t = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); if (t.getUTCDay() === 6 && t.getUTCDate() === +m[1]) return fmt(t); }
+  const mm = bruto.match(/([\d\/]{2,7})\/?(\d{4})/); if (!mm) return null;
+  const a = +mm[2] || ano, cru = mm[1].replace(/\/+$/, "");
+  const esperado = ant ? ant + 7 * 864e5 : null;
+  let melhor = null;
+  for (let t = Date.UTC(a, 0, 1); new Date(t).getUTCFullYear() === a; t += 864e5) {
+    if (new Date(t).getUTCDay() !== 6) continue;
+    const c = fmt(new Date(t)).slice(0, 5);
+    const dist = Math.min(lev(cru, c), lev(cru, c.replace("/", "")), lev(cru, c.replace("/1", "4")), lev(cru, c.replace("/1", "41")));
+    const sc = dist + (esperado ? Math.abs(t - esperado) / (7 * 864e5) * 0.6 : 0);
+    if (!melhor || sc < melhor.sc) melhor = { sc, t, dist };
+  }
+  return melhor && melhor.dist <= 2 ? fmt(new Date(melhor.t)) : null;
+}
+const vazio = () => ({ titulo: TITULO, semana: { local: "", linhas: [] }, sabados: { hora: "", local: "", linhas: [] }, domingos: [], rodape: RODAPE });
+
+// páginas do pdf.js (ou da foto) -> frases {t, x0, x1, xc, y}
+function frases(paginas) {
+  const out = []; let dy = 0;
+  for (const pag of paginas) {
+    const topo = pag.view[3];
+    const its = pag.items.filter(i => i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: topo - i.transform[5] + dy, w: i.width, fs: Math.abs(i.transform[3]) || 8 }));
+    its.sort((a, b) => a.y - b.y || a.x - b.x);
+    const linhas = [];
+    for (const it of its) { const l = linhas.find(l => Math.abs(l.y - it.y) < Math.max(1.5, 0.45 * it.fs)); if (l) l.its.push(it); else linhas.push({ y: it.y, its: [it] }); }
+    for (const l of linhas) {
+      l.its.sort((a, b) => a.x - b.x); let f = null;
+      for (const it of l.its) {
+        if (f && it.x - f.x1 < Math.max(2.5, 1.1 * it.fs)) { f.t += (it.x - f.x1 < 0.12 * it.fs ? "" : " ") + it.s; f.x1 = it.x + it.w; }
+        else { if (f) out.push(f); f = { t: it.s, x0: it.x, x1: it.x + it.w, y: l.y }; }
+      }
+      if (f) out.push(f);
+    }
+    dy += topo + 50;
+  }
+  out.forEach(f => { f.t = f.t.replace(/^[^\p{L}\p{N}"“]+|[^\p{L}\p{N})."”]+$/gu, ""); f.xc = (f.x0 + f.x1) / 2; f.n = sa(f.t); });
+  return out.filter(f => /[\p{L}\p{N}]{2,}/u.test(f.t));
+}
+
+function lerCampo(paginas) {
+  const fr = frases(paginas), D = vazio();
+  const anoBase = +((fr.map(f => f.t).join(" ").match(/\/(20\d\d)\b/) || [])[1]) || new Date().getFullYear();
+  // títulos de seção podem vir picados em várias frases: procura na linha inteira
+  const lin = []; for (const f of fr) { const l = lin.find(l => Math.abs(l.y - f.y) < 3); if (l) l.fs.push(f); else lin.push({ y: f.y, fs: [f] }); }
+  lin.forEach(l => { l.fs.sort((a, b) => a.x0 - b.x0); l.n = l.fs.map(f => f.n).join(" ").replace(/\s+/g, " "); });
+  const acha = re => { const l = lin.find(l => re.test(l.n)); return l ? { y: l.y, n: l.n, t: l.fs.map(f => f.t).join(" ") } : null; };
+  const tSem = acha(/DURANTE A SEMANA/), tSab = acha(/AOS SABADOS|SABADOS \(TODOS/), tDom = acha(/AOS DOMINGOS/);
+  const tRod = fr.find(f => /^[A-Z]+\s+\d+:\d+/.test(f.n) && (!tDom || f.y > tDom.y));
+  if (!tSem && !tSab && !tDom) throw new Error("não encontrei as seções \"durante a semana\", \"aos sábados\" ou \"aos domingos\".");
+  const tit = acha(/PROGRAMA.{0,6}O DE SERVI/); if (tit && /PROGRAMA[CÇ]AO DE SERVI[CÇ]O DE CAMPO/.test(tit.n)) D.titulo = tit.t;
+  const fins = [tSem, tSab, tDom, tRod].filter(Boolean).map(f => f.y).sort((a, b) => a - b);
+  const secao = t => { if (!t) return []; const fim = fins.find(y => y > t.y + 1) ?? Infinity; return fr.filter(f => f.y > t.y + 1 && f.y < fim - 1); };
+  // linha de cabeçalho da seção: a primeira com DIRIGENTE/GRUPO/HORÁRIO
+  const cab = (fs) => { const c = fs.find(f => /DIRIGENTE|GRUPO|HORARIO|LOCAL/.test(f.n)); if (!c) return { y: -Infinity, fs: [] }; const y = c.y; return { y, fs: fs.filter(f => Math.abs(f.y - y) < 3) }; };
+  const limiteLocal = (h, esq) => { const l = h.fs.find(f => /LOCAL/.test(f.n)), d = h.fs.find(f => esq.test(f.n)); return l ? (d ? (d.x1 + l.x0) / 2 : l.x0 - 10) : Infinity; };
+  const linhasDe = fs => { const ls = []; for (const f of fs) { const l = ls.find(l => Math.abs(l.y - f.y) < 3); if (l) l.fs.push(f); else ls.push({ y: f.y, fs: [f] }); } ls.forEach(l => l.fs.sort((a, b) => a.x0 - b.x0)); return ls.sort((a, b) => a.y - b.y); };
+  const juntaLocal = ps => { ps.sort((a, b) => a.y - b.y || a.x0 - b.x0); const g = []; for (const p of ps) { if (g.length && p.y - g[g.length - 1].y > 30) break; g.push(p); } return g.map(p => p.t).join(" ").replace(/\s+/g, " ").trim(); };
+
+  if (tSem) {
+    const fs = secao(tSem), h = cab(fs), bl = limiteLocal(h, /DIRIGENTE/), corpo = fs.filter(f => f.y > h.y + 1);
+    const rot = [], loc = [];
+    for (const l of linhasDe(corpo)) {
+      let row = null; const outros = [];
+      for (const f of l.fs) {
+        if (f.xc > bl) loc.push(f);
+        else if (RE_HORA.test(f.t.replace(/\s/g, ""))) row = { dia: "", hora: hora(f.t), dir: "", y: l.y };
+        else if (RE_DIA.test(f.n)) rot.push({ t: f.t, y: l.y, linha: l });
+        else outros.push(f.t);
+      }
+      const dir = outros.join(" ");
+      if (row || dir.replace(/[^A-Za-zÀ-ÿ]/g, "").length > 3) { row = row || { dia: "", hora: "", dir: "", y: l.y }; row.dir = dir; D.semana.linhas.push(row); }
+    }
+    for (const r of D.semana.linhas) { let m = null; for (const d of rot) if (!m || Math.abs(d.y - r.y) < Math.abs(m.y - r.y)) m = d; if (m) r.dia = m.t; delete r.y; }
+    D.semana.local = juntaLocal(loc);
+  }
+  if (tSab) {
+    const fs = secao(tSab), h = cab(fs), bl = limiteLocal(h, /DIRIGENTE/), corpo = fs.filter(f => f.y > h.y + 1);
+    const loc = [];
+    for (const l of linhasDe(corpo)) {
+      let data = null; const outros = [];
+      for (const f of l.fs) {
+        const md = /\d{4}/.test(f.t) && /\d[\d\/]{1,6}\/?\d{4}/.test(f.t.replace(/\s/g, ""));
+        if (f.xc > bl) loc.push(f);
+        else if (md && !data) { const u = D.sabados.linhas[D.sabados.linhas.length - 1], pu = u && u.data.split("/");
+          data = dataSabado(f.t.replace(/\s/g, ""), anoBase, pu ? Date.UTC(+pu[2], pu[1] - 1, +pu[0]) : null) || f.t.replace(/\s/g, ""); }
+        else if (RE_HORA.test(f.t.replace(/\s/g, ""))) { if (!D.sabados.hora) D.sabados.hora = hora(f.t); }
+        else if (f.t.replace(/[^A-Za-zÀ-ÿ]/g, "").length > 1) outros.push(f.t);
+      }
+      if (data) D.sabados.linhas.push({ data, dir: outros.join(" ") });
+    }
+    D.sabados.local = juntaLocal(loc);
+  }
+  if (tDom) {
+    const fs = secao(tDom), h = cab(fs), bl = limiteLocal(h, /GRUPO|SUPERINTENDENTE/), corpo = fs.filter(f => f.y > h.y + 1);
+    const loc = [];
+    for (const l of linhasDe(corpo)) {
+      let row = null; const outros = [];
+      for (const f of l.fs) {
+        if (f.xc > bl) loc.push(f);
+        else if (!row && RE_HORA.test(f.t.replace(/\s/g, ""))) row = { hora: hora(f.t), grupo: "", local: "", y: l.y };
+        else outros.push(f.t);
+      }
+      if (row) { row.grupo = outros.join(" "); D.domingos.push(row); }
+    }
+    for (const p of loc.sort((a, b) => a.y - b.y)) {
+      let m = null; for (const r of D.domingos) if (!m || Math.abs(r.y - p.y) < Math.abs(m.y - p.y)) m = r;
+      if (m) m.local = (m.local ? m.local + " " : "") + p.t;
+    }
+    D.domingos.forEach(r => delete r.y);
+  }
+  if (tRod && /^MATEUS 28/.test(tRod.n)) D.rodape = RODAPE;
+  else if (tRod) D.rodape = fr.filter(f => f.y >= tRod.y - 1).sort((a, b) => a.y - b.y || a.x0 - b.x0).map(f => f.t).join(" ").replace(/\s+/g, " ").trim();
+  if (!D.semana.linhas.length && !D.sabados.linhas.length && !D.domingos.length) throw new Error("encontrei os títulos, mas nenhuma linha com horário ou data.");
+  return D;
+}
+
+// P = { txt(x, baseline, s, bold, tam, cor, al, italico), rect(x, y, w, h, cor), medir(s, bold, tam) }
+function desenharCampo(d, P) {
+  const quebra = (texto, tam, larg, bold = true) => {
+    const ls = []; let a = null;
+    for (const p of String(texto || "").split(/\s+/).filter(Boolean)) { const c = a === null ? p : a + " " + p; if (a !== null && P.medir(c, bold, tam) > larg) { ls.push(a); a = p; } else a = c; }
+    if (a !== null) ls.push(a); return ls;
+  };
+  const meio = (xc, yc, s, tam, larg = 999, lead = tam * 1.15) => {
+    const ls = quebra(s, tam, larg); ls.forEach((l, i) => P.txt(xc, yc + 0.36 * tam + (i - (ls.length - 1) / 2) * lead, l, true, tam, COR.texto, "c"));
+  };
+  const hl = (x0, x1, y, w = 0.8) => P.rect(x0, y - w / 2, x1 - x0, w, COR.linha);
+  const vl = (x, y0, y1, w = 0.8) => P.rect(x - w / 2, y0, w, y1 - y0, COR.linha);
+  const sem = d.semana.linhas, dom = d.domingos;
+  const meses = []; for (const s of d.sabados.linhas) { const m = +String(s.data).slice(3, 5) || 0, u = meses[meses.length - 1]; if (u && u.m === m) u.ls.push(s); else meses.push({ m, ls: [s] }); }
+  // alturas naturais (pt) e ajuste para ocupar a folha
+  const H = { tit: 17.2, sec: 17.2, cab: 9.2, sem: 13.4, gap: 7.6, sab: 20, dom: 23.5 };
+  const rodLs = quebra(d.rodape, 5.6, XR - X0 - 6, true).length;
+  const total = H.tit + 3 * (H.sec + H.cab) + Math.max(1, sem.length) * H.sem + 2 * H.gap + meses.reduce((a, m) => a + m.ls.length * H.sab, 0) + Math.max(0, meses.length - 1) * H.gap + (meses.length ? 0 : 20) + Math.max(1, dom.length) * H.dom + rodLs * 7 + 6;
+  const vy = Math.max(0.55, Math.min(1.3, (835 - 6) / total));
+  for (const c in H) H[c] *= vy;
+  let y = 6;
+  const faixa = (h, cor) => { P.rect(X0, y, XR - X0, h, cor); const y0 = y; hl(X0, XR, y0); y += h; hl(X0, XR, y); return y0; };
+
+  hl(X0, XR, y);
+  let y0 = faixa(H.tit, COR.faixa); meio((X0 + XR) / 2, y0 + H.tit / 2, d.titulo || TITULO, 13);
+  // ---- durante a semana
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO DURANTE A SEMANA", 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(75), "DIA DA SEMANA"], [X(355), "DIRIGENTE"], [X(525), "LOCAL DA CONSIDERAÇÃO"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
+  vl(XL, y0, y0 + H.cab);
+  const ys = y, n = Math.max(1, sem.length);
+  P.rect(X0, y, XR - X0, n * H.sem, COR.corpo);
+  for (let i = 0; i < sem.length; i++) {
+    const r = sem[i], yc = y + (i + 0.5) * H.sem;
+    meio(X(205), yc, r.hora, 6.8); meio(X(355), yc, r.dir, 6.8, X(452) - X(255));
+    if (i === 0 || sa(sem[i - 1].dia) !== sa(r.dia)) {
+      let j = i; while (j + 1 < sem.length && sa(sem[j + 1].dia) === sa(r.dia)) j++;
+      meio(X(75), y + ((i + j + 1) / 2) * H.sem, r.dia, 6.8, X(145) - X(5));
+    }
+    if (i > 0) hl(sa(sem[i - 1].dia) === sa(r.dia) ? X(147) : X0, XL, y + i * H.sem, 0.6);
+  }
+  y += n * H.sem;
+  vl(X(147), ys, y, 0.6); vl(XL, ys, y);
+  meio((XL + XR) / 2, (ys + y) / 2, d.semana.local, 6.8, XR - XL - 6);
+  hl(X0, XR, y); faixa(H.gap, COR.branco);
+  // ---- sábados
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO AOS SÁBADOS (TODOS OS GRUPOS)", 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(33), "MÊS"], [X(110), "SÁBADO"], [X(205), "HORÁRIO"], [X(355), "DIRIGENTE"], [X(525), "LOCAL DA CONSIDERAÇÃO"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 6.3));
+  if (!meses.length) { P.rect(X0, y, XR - X0, H.sab, COR.corpo); y += H.sab; hl(X0, XR, y); }
+  meses.forEach((g, gi) => {
+    const yb = y, h = g.ls.length * H.sab;
+    P.rect(X0, y, XR - X0, h, COR.corpo);
+    g.ls.forEach((s, i) => { const yc = y + (i + 0.5) * H.sab; meio(X(110), yc, s.data, 6.8); meio(X(355), yc, s.dir, 6.8, X(452) - X(255)); });
+    const nome = MES[g.m - 1] || "", lead = Math.min(8.2, (h - 4) / Math.max(1, nome.length));
+    [...nome].forEach((ch, q) => P.txt(X(33), yb + h / 2 + 0.36 * 6.4 + (q - (nome.length - 1) / 2) * lead, ch, true, 6.4, COR.texto, "c"));
+    meio(X(205), yb + h / 2, d.sabados.hora, 6.8); meio((XL + XR) / 2, yb + h / 2, d.sabados.local, 6.8, XR - XL - 6);
+    y += h; hl(X0, XR, y);
+    if (gi < meses.length - 1) faixa(H.gap, COR.branco);
+  });
+  faixa(H.gap, COR.branco);
+  // ---- domingos
+  y0 = faixa(H.sec, COR.faixa); meio((X0 + XR) / 2, y0 + H.sec / 2, "SERVIÇO DE CAMPO AOS DOMINGOS", 11);
+  y0 = faixa(H.cab, COR.faixa); [[X(75), "HORÁRIO"], [X(300), "GRUPO / SUPERINTENDENTE"], [X(525), "LOCAL / CASA"]].forEach(([x, s]) => meio(x, y0 + H.cab / 2, s, 7.2));
+  const nd = Math.max(1, dom.length);
+  P.rect(X0, y, XR - X0, nd * H.dom, COR.corpo);
+  dom.forEach((r, i) => { const yc = y + (i + 0.5) * H.dom; meio(X(75), yc, r.hora, 7.2); meio(X(300), yc, r.grupo, 6.8, X(450) - X(150)); meio((XL + XR) / 2, yc, r.local, 5.9, XR - XL - 4, 7); });
+  y += nd * H.dom; hl(X0, XR, y);
+  // ---- rodapé
+  const rl = quebra(d.rodape, 5.6, XR - X0 - 6, true), hr = rl.length * 7 + 4;
+  P.rect(X0, y, XR - X0, hr, COR.corpo);
+  rl.forEach((l, i) => P.txt(X0 + 2, y + 7 + i * 7, l, true, 5.6, COR.texto, "l", true));
+  y += hr; hl(X0, XR, y, 1.2);
+  vl(X0, 6, y, 1.2); vl(XR, 6, y, 1.2); hl(X0, XR, 6, 1.2);
+  return y;
+}
+
+return { lerCampo, desenharCampo, campoVazio: vazio, _frases: frases };
+})();
+
+return { ...E, ...D, ...Fo, ...I, ...C };
 })();

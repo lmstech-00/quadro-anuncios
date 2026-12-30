@@ -16,7 +16,8 @@
 :root{--bg:#f4f3ef;--card:#fff;--tx:#1b232e;--mut:#667085;--bd:#d9d7cf;--ac:#2a8587;--acx:#fff;--field:#f7f6f2;--ok:#2f7d4f;--err:#b42318;--am:#d9a900;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 @media(prefers-color-scheme:dark){:root{--bg:#13171c;--card:#1c2229;--tx:#e8ecf1;--mut:#9aa5b4;--bd:#2e3742;--ac:#4cb8bb;--acx:#0d1a1b;--field:#161b21;--ok:#5cc58a;--err:#f08a7e;--am:#e3c040;color-scheme:dark}}
 #pI{--ac:#2f5fa8;--acx:#fff}
-@media(prefers-color-scheme:dark){#pI{--ac:#7aa6e8;--acx:#0d1520}}
+#pC{--ac:#6a4c93;--acx:#fff}
+@media(prefers-color-scheme:dark){#pI{--ac:#7aa6e8;--acx:#0d1520}#pC{--ac:#b39ddb;--acx:#1a1226}}
 *{box-sizing:border-box;min-width:0}html,body{margin:0}
 body{background:var(--bg);color:var(--tx);font:15px/1.45 var(--font);overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -34,6 +35,12 @@ button:disabled{opacity:.5;cursor:default}
 .seg button{background:transparent;color:var(--tx);font-weight:500;padding:6px 14px;border-radius:6px}
 .seg button.on{background:#2a8587;color:#fff;font-weight:700}
 .seg button.on[data-p="indicadores"]{background:#2f5fa8}
+.seg button.on[data-p="campo"]{background:#6a4c93}
+.seg .cur{display:none}
+.lr{display:grid;grid-template-columns:var(--c);gap:6px;align-items:end;margin-top:4px}
+.lr label.f{margin:0}.lr .rm{margin:0;min-height:34px}
+.add{margin-top:8px}
+.card textarea.rod{min-height:70px}
 #instalar{margin-left:auto}
 #offline{font-size:12px;color:var(--mut)}
 
@@ -90,7 +97,9 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
  .mbar{display:flex}
  .hideM{display:none}
 }
-@media(max-width:560px){.g2,.g3{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.app>b{display:none}}
+@media(max-width:560px){.g2,.g3{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.app>b{display:none}
+ .lr{grid-template-columns:1fr 1fr!important;padding-bottom:8px;border-bottom:1px solid var(--bd)}.lr .lg{grid-column:1/-1}
+ .seg .lon{display:none}.seg .cur{display:inline}.seg button{padding:6px 8px}}
 </style>
 </head>
 <body>
@@ -99,6 +108,7 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
  <nav class="seg" aria-label="Seção">
   <button data-p="folhas" onclick="App.aba('folhas')">Folhas</button>
   <button data-p="indicadores" onclick="App.aba('indicadores')">Indicadores</button>
+  <button data-p="campo" onclick="App.aba('campo')"><span class="lon">Saídas de campo</span><span class="cur">Campo</span></button>
  </nav>
  <span id="offline"></span>
  <button id="instalar" class="s" hidden onclick="App.instalar()">Instalar</button>
@@ -154,6 +164,29 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
  <nav class="mbar" aria-label="Ações"><button class="mE" onclick="IN.modo(false)">Editar</button><button class="mP s" onclick="IN.modo(true)">Prévia</button><button class="s" onclick="IN.baixar()">Baixar PDF</button></nav>
 </section>
 
+<!-- ================= SAÍDAS DE CAMPO ================= -->
+<section class="painel" id="pC" aria-label="Saídas de campo" hidden>
+ <div class="top">
+  <details id="c_det"><summary>Arquivos e opções</summary><div>
+   <div class="row">
+    <label class="slot" id="c_s">Programação de serviço de campo<small id="c_n">PDF ou fotos</small><input type="file" multiple accept="application/pdf,.pdf,image/*" onchange="CP.escolher([...this.files])"></label>
+    <button id="c_ler" onclick="CP.lerArq()">Ler arquivo</button>
+   </div>
+   <div class="row cfg"><label>Título <input class="ti" id="c_titulo" style="width:min(380px,78vw)" oninput="CP.set('titulo',this.value)"></label></div>
+   <div class="row">
+    <button class="s" onclick="CP.salvarProjeto()">Salvar projeto</button>
+    <label class="s slot" style="padding:6px 12px">Abrir projeto<input type="file" accept=".json,application/json" onchange="CP.abrirProjeto(this.files[0]);this.value=''"></label>
+    <button class="s" onclick="CP.limpar()">Limpar tudo</button>
+    <span style="flex:1"></span>
+    <button class="hideM" onclick="CP.baixar()">Baixar PDF</button>
+   </div>
+  </div></details>
+  <div class="msg" id="c_msg" role="status"></div>
+ </div>
+ <main><section class="form" id="c_form" aria-label="Programação"></section><section class="prev" id="c_prev" aria-label="Prévia"></section></main>
+ <nav class="mbar" aria-label="Ações"><button class="mE" onclick="CP.modo(false)">Editar</button><button class="mP s" onclick="CP.modo(true)">Prévia</button><button class="s" onclick="CP.baixar()">Baixar PDF</button></nav>
+</section>
+
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
@@ -194,14 +227,36 @@ const App = {
     }
     return App._ocr;
   },
+  // Preto e branco com limiar local (aguenta sombra e fundo colorido) e apaga as linhas longas de tabela,
+  // que atrapalham o OCR a separar as linhas de texto.
+  limpaImagem(cx, W, H) {
+    const im = cx.getImageData(0, 0, W, H), d = im.data, n = W * H, g = new Float32Array(n), S = new Float64Array((W + 1) * (H + 1));
+    for (let i = 0; i < n; i++) g[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+    for (let y = 0; y < H; y++) { let lin = 0; for (let x = 0; x < W; x++) { lin += g[y * W + x]; S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + lin; } }
+    const r = Math.max(8, Math.round(Math.min(W, H) / 40)), esc = new Uint8Array(n);
+    for (let y = 0; y < H; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+      for (let x = 0; x < W; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
+        const m = (S[y1 * (W + 1) + x1] - S[y0 * (W + 1) + x1] - S[y1 * (W + 1) + x0] + S[y0 * (W + 1) + x0]) / ((y1 - y0) * (x1 - x0));
+        const v = g[y * W + x]; esc[y * W + x] = (v < m * 0.82 && v < 200) || v < 70 ? 1 : 0;
+      }
+    }
+    const apaga = new Uint8Array(n), minH = Math.round(W * 0.12), minV = Math.round(H * 0.04);
+    for (let y = 0; y < H; y++) { let x = 0; while (x < W) { if (!esc[y * W + x]) { x++; continue; } let e = x; while (e < W && esc[y * W + e]) e++; if (e - x >= minH) for (let q = x; q < e; q++) apaga[y * W + q] = 1; x = e; } }
+    for (let x = 0; x < W; x++) { let y = 0; while (y < H) { if (!esc[y * W + x]) { y++; continue; } let e = y; while (e < H && esc[e * W + x]) e++; if (e - y >= minV) for (let q = y; q < e; q++) apaga[q * W + x] = 1; y = e; } }
+    for (let i = 0; i < n; i++) { const v = esc[i] && !apaga[i] ? 0 : 255; d[4 * i] = d[4 * i + 1] = d[4 * i + 2] = v; }
+    cx.putImageData(im, 0, 0);
+  },
   // Foto -> página no mesmo formato do pdf.js (largura de uma folha A4 = 595 pt).
   async ocr(file, prog) {
     let bmp;
     try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
     catch (e) { throw new Error(`não consegui abrir a imagem "${file.name}". Use JPG ou PNG.`); }
-    const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
+    const k = Math.min(Math.max(1, Math.min(3, 2000 / bmp.width)), 2600 / Math.max(bmp.width, bmp.height)), W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const cx = cv.getContext("2d"); cx.filter = "grayscale(1) contrast(1.35)"; cx.drawImage(bmp, 0, 0, W, H); bmp.close && bmp.close();
+    const cx = cv.getContext("2d", { willReadFrequently: true }); cx.imageSmoothingQuality = "high"; cx.drawImage(bmp, 0, 0, W, H); bmp.close && bmp.close();
+    App.limpaImagem(cx, W, H);
     prog(0); App._prog = prog;
     const w = await App.ocrWorker();
     const { data } = await w.recognize(cv, {}, { blocks: true, text: false });
@@ -238,13 +293,13 @@ const App = {
     msg("Arquivo salvo: " + nome);
   },
   aba(p) {
-    if (p !== "indicadores") p = "folhas";
-    $("pF").hidden = p !== "folhas"; $("pI").hidden = p !== "indicadores";
+    if (!["indicadores", "campo"].includes(p)) p = "folhas";
+    $("pF").hidden = p !== "folhas"; $("pI").hidden = p !== "indicadores"; $("pC").hidden = p !== "campo";
     document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
-    document.querySelector('meta[name=theme-color]').content = p === "folhas" ? "#2a8587" : "#2f5fa8";
+    document.querySelector('meta[name=theme-color]').content = { folhas: "#2a8587", indicadores: "#2f5fa8", campo: "#6a4c93" }[p];
     if (location.hash !== "#" + p) history.replaceState(null, "", "#" + p);
     gravar("quadro_aba", p);
-    (p === "folhas" ? FL : IN).previa();
+    ({ folhas: FL, indicadores: IN, campo: CP })[p].previa();
   },
   modo(painel, p) {
     painel.classList.toggle("verPrev", p);
@@ -432,6 +487,84 @@ const IN = (() => {
   if (D.semanas.length && innerWidth > 880) $("i_det").open = true;
   desenhar();
   return { escolher, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
+})();
+
+/* ---------- SAÍDAS DE CAMPO ---------- */
+const CP = (() => {
+  const MES = ["JANEIRO","FEVEREIRO","MARÇO","ABRIL","MAIO","JUNHO","JULHO","AGOSTO","SETEMBRO","OUTUBRO","NOVEMBRO","DEZEMBRO"];
+  let D = Lib.campoVazio(), arqs = null;
+  const msg = (t, e) => { $("c_msg").textContent = t || ""; $("c_msg").className = "msg" + (e ? " err" : ""); };
+  const guardar = () => gravar("campo_v1", D);
+  function escolher(fs) { if (!fs || !fs.length) return; arqs = fs; $("c_s").classList.add("ok"); $("c_n").textContent = fs.length > 1 ? `${fs.length} arquivos` : fs[0].name; }
+  async function lerArq() {
+    if (!arqs) { msg("Escolha primeiro o PDF ou as fotos da programação.", 1); return; }
+    $("c_ler").disabled = true; msg("Lendo…");
+    try {
+      D = Lib.lerCampo(await App.paginas(arqs, t => msg(t)));
+      const foto = arqs.some(f => !ehPdf(f));
+      msg(`Lido: ${D.semana.linhas.length} horários na semana, ${D.sabados.linhas.length} sábados e ${D.domingos.length} grupos no domingo. ` + (foto ? "Veio de foto: confira cada nome." : "Confira e edite o que precisar."));
+      desenhar(); guardar(); if (innerWidth <= 880) $("c_det").open = false;
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
+    $("c_ler").disabled = false;
+  }
+  function set(path, v) { let o = D; const p = path.split("."); for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = v; previa(); guardar(); }
+  function setData(i, v) { const a = D.sabados.linhas[i], m = a.data.slice(3, 5); a.data = v; guardar(); if (v.slice(3, 5) !== m && /^\d{2}\/\d{2}/.test(v)) desenhar(); else previa(); }
+  const lista = nome => nome === "sem" ? D.semana.linhas : nome === "sab" ? D.sabados.linhas : D.domingos;
+  function add(nome) {
+    const L = lista(nome);
+    if (nome === "sem") L.push({ dia: L.length ? L[L.length - 1].dia : "", hora: "", dir: "" });
+    else if (nome === "dom") L.push({ hora: L.length ? L[L.length - 1].hora : "", grupo: "", local: "" });
+    else {
+      let data = ""; const u = L[L.length - 1], m = u && u.data.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (m) { const t = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1] + 7)); data = [t.getUTCDate(), t.getUTCMonth() + 1].map(x => String(x).padStart(2, "0")).join("/") + "/" + t.getUTCFullYear(); }
+      L.push({ data, dir: "" });
+    }
+    desenhar(); guardar();
+  }
+  function rm(nome, i) { lista(nome).splice(i, 1); desenhar(); guardar(); }
+  function mover(nome, i, d) { const L = lista(nome), j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; desenhar(); guardar(); }
+  const inp = (rot, path, v, extra = "") => `<div class="${extra}"><label class="f">${rot}<input type="text" value="${esc(v)}" oninput="CP.set('${path}',this.value)"></label></div>`;
+  const bts = (nome, i) => `<div style="display:flex;gap:4px"><button class="s rm" title="Subir" aria-label="Subir" onclick="CP.mover('${nome}',${i},-1)">↑</button><button class="s rm" onclick="CP.rm('${nome}',${i})">Remover</button></div>`;
+  function desenhar() {
+    $("c_titulo").value = D.titulo;
+    let h = "";
+    if (!D.semana.linhas.length && !D.sabados.linhas.length && !D.domingos.length)
+      h += `<div class="vazio" style="margin-bottom:10px"><b>Programação vazia.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF ou a foto da programação e toque em <b>Ler arquivo</b>. Ou preencha à mão abaixo.</div>`;
+    h += `<div class="card"><h3>Durante a semana</h3>${inp("Local da consideração", "semana.local", D.semana.local)}`;
+    D.semana.linhas.forEach((r, i) => { h += `<div class="lr" style="--c:1.2fr .7fr 2fr auto">${inp("Dia", `semana.linhas.${i}.dia`, r.dia)}${inp("Horário", `semana.linhas.${i}.hora`, r.hora)}${inp("Dirigente", `semana.linhas.${i}.dir`, r.dir, "lg")}${bts("sem", i)}</div>`; });
+    h += `<button class="s add" onclick="CP.add('sem')">Adicionar horário</button></div>`;
+    h += `<div class="card"><h3>Sábados (todos os grupos)</h3><div class="g2">${inp("Horário", "sabados.hora", D.sabados.hora)}${inp("Local da consideração", "sabados.local", D.sabados.local)}</div>`;
+    let ant = null;
+    D.sabados.linhas.forEach((r, i) => {
+      const m = +r.data.slice(3, 5); if (m !== ant) { h += `<div class="mes">${MES[m - 1] || "SEM MÊS"}</div>`; ant = m; }
+      const dup = D.sabados.linhas.some((o, j) => j !== i && o.data && o.data === r.data);
+      h += `<div class="lr" style="--c:.8fr 2fr auto"><div><label class="f">Sábado${dup ? ' <b style="color:var(--err)">· data repetida</b>' : ""}<input type="text" inputmode="numeric" placeholder="00/00/0000" value="${esc(r.data)}" oninput="CP.setData(${i},this.value)"></label></div>${inp("Dirigente", `sabados.linhas.${i}.dir`, r.dir, "lg")}${bts("sab", i)}</div>`;
+    });
+    h += `<button class="s add" onclick="CP.add('sab')">Adicionar sábado</button></div>`;
+    h += `<div class="card"><h3>Domingos</h3>`;
+    D.domingos.forEach((r, i) => { h += `<div class="lr" style="--c:.6fr 2fr 1.5fr auto">${inp("Horário", `domingos.${i}.hora`, r.hora)}${inp("Grupo / superintendente", `domingos.${i}.grupo`, r.grupo, "lg")}${inp("Local / casa", `domingos.${i}.local`, r.local, "lg")}${bts("dom", i)}</div>`; });
+    h += `<button class="s add" onclick="CP.add('dom')">Adicionar grupo</button></div>`;
+    h += `<div class="card"><h3>Rodapé</h3><textarea class="rod" aria-label="Rodapé" oninput="CP.set('rodape',this.value)">${esc(D.rodape)}</textarea></div>`;
+    $("c_form").innerHTML = h; previa();
+  }
+  let pt;
+  function previa() { clearTimeout(pt); pt = setTimeout(() => { if ($("pC").hidden) return; const P = Lib.paraSvg(medidor); Lib.desenharCampo(D, P); $("c_prev").innerHTML = P.svg(); }, 120); }
+  async function baixar() {
+    const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" });
+    Lib.desenharCampo(D, Lib.paraPdf(doc)); doc.setProperties({ title: D.titulo });
+    await App.salvarArquivo("programacao_servico_de_campo.pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
+  }
+  const salvarProjeto = () => App.salvarArquivo("projeto_campo.json", new Blob([JSON.stringify(D)], { type: "application/json" }), msg);
+  async function abrirProjeto(f) {
+    if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (!j.semana || !j.sabados || !Array.isArray(j.domingos)) throw 0; D = j; desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    catch (e) { msg("Esse arquivo não é um projeto de saídas de campo.", 1); }
+  }
+  function limpar() { if (!confirm("Apagar a programação de saídas de campo neste aparelho?")) return; D = Lib.campoVazio(); guardar(); desenhar(); msg(""); }
+  const s = ler("campo_v1"); if (s && s.semana && s.sabados && Array.isArray(s.domingos)) D = s;
+  if (innerWidth > 880) $("c_det").open = true;
+  desenhar();
+  return { escolher, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
 })();
 
 /* ---------- início, instalação e offline ---------- */

@@ -1,6 +1,6 @@
 # Editor do Quadro de Anúncios
 
-App (PWA) que monta as folhas semanais do quadro de avisos e a programação de indicadores e microfones a partir dos PDFs.
+App (PWA) que monta as folhas semanais do quadro de avisos, a programação de indicadores e microfones e a programação de saídas de campo a partir dos PDFs ou fotos.
 
 - Lê PDF ou fotos (JPG/PNG) dos documentos; o texto das fotos é reconhecido no próprio aparelho.
 - Funciona no celular e no PC, inclusive sem internet.
