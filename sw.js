@@ -1,13 +1,13 @@
 // Guarda o app no aparelho para funcionar sem internet.
 // Ao mudar qualquer arquivo, aumente a versão abaixo.
-const VERSAO = "quadro-v8";
+const VERSAO = "quadro-v9";
 const ARQUIVOS = ["./", "index.html", "lib.js", "manifest.webmanifest",
   "vendor/pdf.min.js", "vendor/pdf.worker.min.js", "vendor/jspdf.umd.min.js",
   "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
   "vendor/ocr/tesseract.min.js"];
 // Leitor de fotos (~9 MB): baixado em segundo plano depois da instalação, para não pesar a primeira abertura.
 const OCR = ["vendor/ocr/worker.min.js", "vendor/ocr/tesseract-core-simd-lstm.wasm.js",
-  "vendor/ocr/tesseract-core-lstm.wasm.js", "vendor/ocr/por.traineddata.gz"];
+  "vendor/ocr/tesseract-core-lstm.wasm.js", "vendor/ocr/por.traineddata.gz", "vendor/xlsx.full.min.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

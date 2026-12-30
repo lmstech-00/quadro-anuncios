@@ -824,81 +824,121 @@ function frases(paginas) {
   return out.filter(f => /[\p{L}\p{N}]{2,}/u.test(f.t));
 }
 
-function lerCampo(paginas) {
-  const fr = frases(paginas), D = vazio();
-  const anoBase = +((fr.map(f => f.t).join(" ").match(/\/(20\d\d)\b/) || [])[1]) || new Date().getFullYear();
-  // títulos de seção podem vir picados em várias frases: procura na linha inteira
-  const lin = []; for (const f of fr) { const l = lin.find(l => Math.abs(l.y - f.y) < 3); if (l) l.fs.push(f); else lin.push({ y: f.y, fs: [f] }); }
-  lin.forEach(l => { l.fs.sort((a, b) => a.x0 - b.x0); l.n = l.fs.map(f => f.n).join(" ").replace(/\s+/g, " "); });
-  const acha = re => { const l = lin.find(l => re.test(l.n)); return l ? { y: l.y, n: l.n, t: l.fs.map(f => f.t).join(" ") } : null; };
-  const tSem = acha(/DURANTE A SEMANA/), tSab = acha(/AOS SABADOS|SABADOS \(TODOS/), tDom = acha(/AOS DOMINGOS/);
-  const tRod = fr.find(f => /^[A-Z]+\s+\d+:\d+/.test(f.n) && (!tDom || f.y > tDom.y));
-  if (!tSem && !tSab && !tDom) throw new Error("não encontrei as seções \"durante a semana\", \"aos sábados\" ou \"aos domingos\".");
-  const tit = acha(/PROGRAMA.{0,6}O DE SERVI/); if (tit && /PROGRAMA[CÇ]AO DE SERVI[CÇ]O DE CAMPO/.test(tit.n)) D.titulo = tit.t;
-  const fins = [tSem, tSab, tDom, tRod].filter(Boolean).map(f => f.y).sort((a, b) => a - b);
-  const secao = t => { if (!t) return []; const fim = fins.find(y => y > t.y + 1) ?? Infinity; return fr.filter(f => f.y > t.y + 1 && f.y < fim - 1); };
-  // linha de cabeçalho da seção: a primeira com DIRIGENTE/GRUPO/HORÁRIO
-  const cab = (fs) => { const c = fs.find(f => /DIRIGENTE|GRUPO|HORARIO|LOCAL/.test(f.n)); if (!c) return { y: -Infinity, fs: [] }; const y = c.y; return { y, fs: fs.filter(f => Math.abs(f.y - y) < 3) }; };
-  const limiteLocal = (h, esq) => { const l = h.fs.find(f => /LOCAL/.test(f.n)), d = h.fs.find(f => esq.test(f.n)); return l ? (d ? (d.x1 + l.x0) / 2 : l.x0 - 10) : Infinity; };
-  const linhasDe = fs => { const ls = []; for (const f of fs) { const l = ls.find(l => Math.abs(l.y - f.y) < 3); if (l) l.fs.push(f); else ls.push({ y: f.y, fs: [f] }); } ls.forEach(l => l.fs.sort((a, b) => a.x0 - b.x0)); return ls.sort((a, b) => a.y - b.y); };
-  const juntaLocal = ps => { ps.sort((a, b) => a.y - b.y || a.x0 - b.x0); const g = []; for (const p of ps) { if (g.length && p.y - g[g.length - 1].y > 30) break; g.push(p); } return g.map(p => p.t).join(" ").replace(/\s+/g, " ").trim(); };
+// ---- leitura: cada linha é classificada pelo que tem (data, dia da semana, horário), não pela posição
+const DIA_NOME = { SEG: "SEGUNDA-FEIRA", TER: "TERÇA-FEIRA", QUA: "QUARTA-FEIRA", QUI: "QUINTA-FEIRA", SEX: "SEXTA-FEIRA", SAB: "SÁBADO", DOM: "DOMINGO" };
+const DIA_NUM = { DOM: 0, SEG: 1, TER: 2, QUA: 3, QUI: 4, SEX: 5, SAB: 6 };
+const MESA = { JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6, JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12 };
+const MESES_N = ["", "JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
+function diaDe(n) {
+  const m = n.match(/^(SEXTA|SE[RG]{0,2}UNDA|TERCA|QUARTA|QUINTA|SABADO|DOMINGO|SEG|TER|QUA|QUI|SEX|SAB|DOM)\b[\s.-]*(FEIRA)?/);
+  if (!m) return null;
+  const k = m[1].startsWith("SEXTA") || m[1] === "SEX" ? "SEX" : /^SE[RG]{0,2}UNDA$|^SEG$/.test(m[1]) ? "SEG" : m[1].slice(0, 3);
+  return { k, txt: m[0] };
+}
+function dataDe(n) {
+  let m = n.match(/(?<![\d:,])(\d{1,2})\s?[\/\-.]\s?(\d{1,2})(?:\s?[\/\-.]\s?(\d{2,4}))?(?![\d:])/);
+  if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) return { d: +m[1], m: +m[2], a: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null, txt: m[0] };
+  m = n.match(/(?<![\d:])(\d{1,2})\s?(?:[\/\-.]|\s+DE\s+|\s)\s?(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)[A-Z]*\.?(?:\s?[\/\-.]?\s?(?:DE\s+)?(\d{4}))?/);
+  if (m && +m[1] >= 1 && +m[1] <= 31) return { d: +m[1], m: MESA[m[2]], a: m[3] ? +m[3] : null, txt: m[0] };
+  return null;
+}
+const ehHora = t => /^\d{1,2}[:h.]\d{2}\D{0,3}$/.test(t.replace(/\s/g, ""));
 
-  if (tSem) {
-    const fs = secao(tSem), h = cab(fs), bl = limiteLocal(h, /DIRIGENTE/), corpo = fs.filter(f => f.y > h.y + 1);
-    const rot = [], loc = [];
-    for (const l of linhasDe(corpo)) {
-      let row = null; const outros = [];
-      for (const f of l.fs) {
-        if (f.xc > bl) loc.push(f);
-        else if (RE_HORA.test(f.t.replace(/\s/g, ""))) row = { dia: "", hora: hora(f.t), dir: "", y: l.y };
-        else if (RE_DIA.test(f.n)) rot.push({ t: f.t, y: l.y, linha: l });
-        else outros.push(f.t);
+// paginas -> programação; opts.ano: ano de referência; atual: programação que já está no app (o que o arquivo não trouxer é mantido)
+function lerCampo(paginas, opts = {}, atual = null) {
+  const fr = frases(paginas), base = atual ? JSON.parse(JSON.stringify(atual)) : vazio(), avisos = [];
+  const ls = []; for (const f of fr) { const l = ls.find(l => Math.abs(l.y - f.y) < 3); if (l) l.fs.push(f); else ls.push({ y: f.y, fs: [f] }); }
+  ls.forEach(l => { l.fs.sort((a, b) => a.x0 - b.x0); l.n = l.fs.map(f => f.n).join(" ").replace(/\s+/g, " ").trim(); l.t = l.fs.map(f => f.t).join(" "); });
+  ls.sort((a, b) => a.y - b.y);
+  const anoTexto = +((fr.map(f => f.t).join(" ").match(/\b(20\d\d)\b/) || [])[1]) || null;
+  let sec = null, limLocal = { semana: Infinity, sab: Infinity, dom: Infinity }, titulo = null, mesTitulo = null, rodIni = -1;
+  const sem = [], rotDia = [], datadas = [], horaSab = [], dom = [], locSem = [], locSab = [], locDom = [];
+  ls.forEach((l, li) => {
+    const n = l.n;
+    if (rodIni >= 0) return;
+    if (/^[A-Z]+\s+\d+:\d+/.test(n) && !ehHora(n.split(" ")[1] || "")) { rodIni = li; return; }
+    const temHora = l.fs.some(f => ehHora(f.t) || /(?<![\d\/])\d{1,2}:\d{2}(?![\d\/])/.test(f.t)), temData = !!dataDe(n);
+    if (/PROGRAMA[CÇ]AO/.test(n) && /CAMPO/.test(n) && !temHora) { titulo = l.t; return; }
+    if (!temHora && !temData) {
+      if (/DURANTE A SEMANA|DE SEMANA\b|DIAS DA SEMANA|NA SEMANA|MEIO DE SEMANA/.test(n)) { sec = "semana"; return; }
+      if (/AOS SABADOS|SABADOS|TODOS OS GRUPOS/.test(n) && n.split(" ").length >= 2) { sec = "sab"; return; }
+      if (/AOS DOMINGOS|DOMINGOS/.test(n)) { sec = "dom"; return; }
+      // cabeçalho de colunas: guarda onde começa a coluna de local
+      if (/DIRIGENTE|GRUPO|HORARIO|LOCAL|SUPERINTENDENTE/.test(n)) {
+        const loc = l.fs.find(f => /LOCAL/.test(f.n)), esq = l.fs.filter(f => /DIRIGENTE|GRUPO|SUPERINTENDENTE/.test(f.n)).pop();
+        if (loc) limLocal[sec || "semana"] = esq ? (esq.x1 + loc.x0) / 2 : loc.x0 - 10;
+        return;
       }
-      const dir = outros.join(" ");
-      if (row || dir.replace(/[^A-Za-zÀ-ÿ]/g, "").length > 3) { row = row || { dia: "", hora: "", dir: "", y: l.y }; row.dir = dir; D.semana.linhas.push(row); }
+      if (/^MES\b/.test(n)) { mesTitulo = l.t.replace(/^m[eê]s\s*/i, "").trim(); if (!sec) sec = "sab"; return; }
     }
-    for (const r of D.semana.linhas) { let m = null; for (const d of rot) if (!m || Math.abs(d.y - r.y) < Math.abs(m.y - r.y)) m = d; if (m) r.dia = m.t; delete r.y; }
-    D.semana.local = juntaLocal(loc);
+    // peças da linha
+    let data = null, dia = null; const horas = [], resto = [];
+    for (const f of l.fs) {
+      let t = f.t, nn = f.n;
+      const dt = !data && dataDe(nn); if (dt) { data = dt; const i = nn.indexOf(dt.txt); t = (t.slice(0, i) + " " + t.slice(i + dt.txt.length)).trim(); nn = sa(t); }
+      const dd = diaDe(nn); if (dd) { if (!dia) dia = dd; t = t.slice(dd.txt.length).trim(); nn = sa(t); }
+      for (const h of t.match(/(?<![\d\/])\d{1,2}[:h]\d{2}(?![\d\/])/g) || []) horas.push(hora(h));
+      t = t.replace(/(?<![\d\/])\d{1,2}[:h]\d{2}(?![\d\/])\D{0,2}?(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+      if (t && /[\p{L}]{2}/u.test(t)) resto.push({ t, x0: f.x0, xc: f.xc });
+    }
+    // data OCR estragada ("0741/2026"): tenta recuperar
+    if (!data) { const g = l.fs.find(f => /\d[\d\/]{1,6}\/?\d{4}/.test(f.t.replace(/\s/g, ""))); if (g) { const ant = datadas[datadas.length - 1]; const fx = dataSabado(g.t.replace(/\s/g, ""), anoTexto || opts.ano || new Date().getFullYear(), ant && ant.ts); if (fx) { const [d, m, a] = fx.split("/").map(Number); data = { d, m, a }; const i = resto.findIndex(r => r.t === g.t); if (i >= 0) resto.splice(i, 1); } } }
+    const s0 = sec || "semana", lim = limLocal[data ? "sab" : s0];
+    const esq = resto.filter(r => r.xc < lim), dir = resto.filter(r => r.xc >= lim);
+    if (data) {
+      datadas.push({ data, dia: dia && dia.k, hora: horas[0] || "", dir: esq.map(r => r.t)[0] || "", extra: esq.slice(1).map(r => r.t), y: l.y });
+      locSab.push(...dir.map(r => ({ t: r.t, y: l.y }))); return;
+    }
+    if (horas.length && (dia || s0 === "semana") && s0 !== "dom" && s0 !== "sab") {
+      sem.push({ dia: dia ? DIA_NOME[dia.k] : "", hora: horas[0], dir: esq[0] ? esq[0].t : "", rev: esq.slice(1).map(r => r.t).join(" "), y: l.y });
+      locSem.push(...dir.map(r => ({ t: r.t, y: l.y }))); return;
+    }
+    if (horas.length && s0 === "sab") { horaSab.push({ hora: horas[0], y: l.y }); locSab.push(...resto.filter(r => r.xc >= lim || !isFinite(lim)).map(r => ({ t: r.t, y: l.y }))); return; }
+    if (horas.length && s0 === "dom") { dom.push({ hora: horas[0], grupo: esq.map(r => r.t).join(" "), local: dir.map(r => r.t).join(" "), y: l.y }); return; }
+    if (dia && !horas.length && s0 === "semana") { rotDia.push({ t: DIA_NOME[dia.k], y: l.y }); locSem.push(...dir.map(r => ({ t: r.t, y: l.y }))); return; }
+    if (s0 === "semana") locSem.push(...dir.map(r => ({ t: r.t, y: l.y })));
+    else if (s0 === "sab") locSab.push(...dir.map(r => ({ t: r.t, y: l.y })));
+    else if (s0 === "dom") locDom.push(...dir.map(r => ({ t: r.t, y: l.y })));
+  });
+  // ano das datas sem ano: o que faz o dia da semana escrito (ou o sábado) bater, a partir do ano do texto/arquivo/app
+  const anoRef = anoTexto || opts.ano || new Date().getFullYear();
+  const comAno = Y => { let a = Y, pm = 0; return datadas.map(r => { if (r.data.a) return r.data.a; if (pm && r.data.m < pm - 6) a++; pm = r.data.m; return a; }); };
+  let melhorAno = anoRef, melhorSc = -1;
+  for (const Y of [anoRef, anoRef - 1, anoRef + 1]) {
+    const anos = comAno(Y); let sc = 0;
+    datadas.forEach((r, i) => { const wd = new Date(Date.UTC(anos[i], r.data.m - 1, r.data.d)).getUTCDay(); if (r.dia ? wd === DIA_NUM[r.dia] : wd === 6) sc++; });
+    if (sc > melhorSc) { melhorSc = sc; melhorAno = Y; }
   }
-  if (tSab) {
-    const fs = secao(tSab), h = cab(fs), bl = limiteLocal(h, /DIRIGENTE/), corpo = fs.filter(f => f.y > h.y + 1);
-    const loc = [];
-    for (const l of linhasDe(corpo)) {
-      let data = null; const outros = [];
-      for (const f of l.fs) {
-        const md = /\d{4}/.test(f.t) && /\d[\d\/]{1,6}\/?\d{4}/.test(f.t.replace(/\s/g, ""));
-        if (f.xc > bl) loc.push(f);
-        else if (md && !data) { const u = D.sabados.linhas[D.sabados.linhas.length - 1], pu = u && u.data.split("/");
-          data = dataSabado(f.t.replace(/\s/g, ""), anoBase, pu ? Date.UTC(+pu[2], pu[1] - 1, +pu[0]) : null) || f.t.replace(/\s/g, ""); }
-        else if (RE_HORA.test(f.t.replace(/\s/g, ""))) { if (!D.sabados.hora) D.sabados.hora = hora(f.t); }
-        else if (f.t.replace(/[^A-Za-zÀ-ÿ]/g, "").length > 1) outros.push(f.t);
-      }
-      if (data) D.sabados.linhas.push({ data, dir: outros.join(" ") });
-    }
-    D.sabados.local = juntaLocal(loc);
+  const anos = comAno(melhorAno);
+  datadas.forEach((r, i) => { r.ts = Date.UTC(anos[i], r.data.m - 1, r.data.d); r.dataTxt = fmt(new Date(r.ts)); });
+  const errDia = datadas.filter(r => r.dia && new Date(r.ts).getUTCDay() !== DIA_NUM[r.dia]);
+  if (errDia.length) avisos.push(`${errDia.length} data(s) não caem no dia da semana escrito ao lado (ex.: ${errDia[0].dataTxt} não é ${DIA_NOME[errDia[0].dia].toLowerCase()}).`);
+  // título do mês x datas
+  if (mesTitulo && datadas.length) {
+    const nomes = [...new Set(datadas.map(r => MESES_N[r.data.m]))], tit = sa(mesTitulo);
+    if (!nomes.some(m => tit.includes(m))) avisos.push(`O título diz "${mesTitulo}", mas as datas são de ${[...new Set(datadas.map(r => MES[r.data.m - 1].toLowerCase()))].join(", ")}. A folha usa as datas.`);
   }
-  if (tDom) {
-    const fs = secao(tDom), h = cab(fs), bl = limiteLocal(h, /GRUPO|SUPERINTENDENTE/), corpo = fs.filter(f => f.y > h.y + 1);
-    const loc = [];
-    for (const l of linhasDe(corpo)) {
-      let row = null; const outros = [];
-      for (const f of l.fs) {
-        if (f.xc > bl) loc.push(f);
-        else if (!row && RE_HORA.test(f.t.replace(/\s/g, ""))) row = { hora: hora(f.t), grupo: "", local: "", y: l.y };
-        else outros.push(f.t);
-      }
-      if (row) { row.grupo = outros.join(" "); D.domingos.push(row); }
-    }
-    for (const p of loc.sort((a, b) => a.y - b.y)) {
-      let m = null; for (const r of D.domingos) if (!m || Math.abs(r.y - p.y) < Math.abs(m.y - p.y)) m = r;
-      if (m) m.local = (m.local ? m.local + " " : "") + p.t;
-    }
-    D.domingos.forEach(r => delete r.y);
+  // horário dos sábados: o da linha, senão o mais próximo na mesma região (folha com horário mesclado)
+  datadas.forEach(r => { if (!r.hora) { const mesmo = datadas.find(o => o.hora && o.data.m === r.data.m); if (mesmo) r.hora = mesmo.hora; } });
+  datadas.forEach(r => { if (!r.hora && horaSab.length) { let m = null; for (const h of horaSab) if (!m || Math.abs(h.y - r.y) < Math.abs(m.y - r.y)) m = h; r.hora = m.hora; } });
+  const moda = a => { const c = {}; a.filter(Boolean).forEach(x => c[x] = (c[x] || 0) + 1); return Object.entries(c).sort((x, y) => y[1] - x[1])[0]?.[0] || ""; };
+  for (const r of sem) if (!r.dia) { let m = null; for (const d of rotDia) if (!m || Math.abs(d.y - r.y) < Math.abs(m.y - r.y)) m = d; if (m) r.dia = m.t; }
+  const junta = ps => { ps.sort((a, b) => a.y - b.y); const g = []; for (const p of ps) { if (g.length && p.y - g[g.length - 1].y > 30) break; g.push(p); } return g.map(p => p.t).join(" ").replace(/\s+/g, " ").trim(); };
+  for (const p of locDom) { let m = null; for (const r of dom) if (!m || Math.abs(r.y - p.y) < Math.abs(m.y - p.y)) m = r; if (m) m.local = (m.local ? m.local + " " : "") + p.t; }
+  // monta, mantendo do app o que o arquivo não trouxe
+  const D = base;
+  if (titulo) D.titulo = titulo;
+  if (sem.length) { D.semana.linhas = sem.map(({ dia, hora, dir, rev }) => ({ dia, hora, dir, rev })); const lc = junta(locSem); if (lc) D.semana.local = lc; }
+  if (datadas.length) {
+    D.sabados.linhas = datadas.map(r => ({ data: r.dataTxt, hora: r.hora, dir: r.dir }));
+    D.sabados.hora = moda(datadas.map(r => r.hora)) || D.sabados.hora;
+    datadas.forEach((r, i) => { if (r.hora === D.sabados.hora) D.sabados.linhas[i].hora = ""; });
+    const lc = junta(locSab); if (lc) D.sabados.local = lc;
   }
-  if (tRod && /^MATEUS 28/.test(tRod.n)) D.rodape = RODAPE;
-  else if (tRod) D.rodape = fr.filter(f => f.y >= tRod.y - 1).sort((a, b) => a.y - b.y || a.x0 - b.x0).map(f => f.t).join(" ").replace(/\s+/g, " ").trim();
-  if (!D.semana.linhas.length && !D.sabados.linhas.length && !D.domingos.length) throw new Error("encontrei os títulos, mas nenhuma linha com horário ou data.");
-  return D;
+  if (dom.length) D.domingos = dom.map(({ hora, grupo, local }) => ({ hora, grupo, local }));
+  if (rodIni >= 0) { const t = ls.slice(rodIni).map(l => l.t).join(" ").replace(/\s+/g, " ").trim(); D.rodape = /^MATEUS 28/.test(sa(t)) ? RODAPE : t; }
+  if (!sem.length && !datadas.length && !dom.length) throw new Error("não encontrei linhas com data, dia da semana ou horário.");
+  return { D, info: { semana: sem.length, sabados: datadas.length, domingos: dom.length, ano: melhorAno, avisos, manteve: [!sem.length && "semana", !datadas.length && "sábados", !dom.length && "domingos"].filter(Boolean) } };
 }
 
 // P = { txt(x, baseline, s, bold, tam, cor, al, italico), rect(x, y, w, h, cor), medir(s, bold, tam) }
@@ -955,7 +995,9 @@ function desenharCampo(d, P) {
     g.ls.forEach((s, i) => { const yc = y + (i + 0.5) * H.sab; meio(X(110), yc, s.data, 6.8); meio(X(355), yc, s.dir, 6.8, X(452) - X(255)); });
     const nome = MES[g.m - 1] || "", lead = Math.min(8.2, (h - 4) / Math.max(1, nome.length));
     [...nome].forEach((ch, q) => P.txt(X(33), yb + h / 2 + 0.36 * 6.4 + (q - (nome.length - 1) / 2) * lead, ch, true, 6.4, COR.texto, "c"));
-    meio(X(205), yb + h / 2, d.sabados.hora, 6.8); meio((XL + XR) / 2, yb + h / 2, d.sabados.local, 6.8, XR - XL - 6);
+    const hs = [...new Set(g.ls.map(s => s.hora || d.sabados.hora))];
+    if (hs.length <= 1) meio(X(205), yb + h / 2, hs[0] || "", 6.8); else g.ls.forEach((s, i) => meio(X(205), yb + (i + 0.5) * H.sab, s.hora || d.sabados.hora, 6.8));
+    meio((XL + XR) / 2, yb + h / 2, d.sabados.local, 6.8, XR - XL - 6);
     y += h; hl(X0, XR, y);
     if (gi < meses.length - 1) faixa(H.gap, COR.branco);
   });
@@ -979,5 +1021,56 @@ function desenharCampo(d, P) {
 return { lerCampo, desenharCampo, campoVazio: vazio, _frases: frases };
 })();
 
-return { ...E, ...D, ...FDS, ...Fo, ...I, ...C };
+const NM = (() => {// Banco de nomes: completa e corrige nomes ("Jose" -> JOSÉ DA SILVA, "Pedro S" -> PEDRO SOUZA)
+const sa = s => String(s || "").normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+const STOP = new Set(["DA", "DE", "DO", "DAS", "DOS", "E"]);
+const NAO_NOME = /REVEZAMENTO|ASSEMBLEIA|CONGRESSO|VISITA|CIRCUITO|SUPERINTENDENTE|SALAO|\bSALA\b|PARQUE|RESIDENCIA|\bGRUPO\b|TODOS|\bCONG\b|CONGREGACAO|A DEFINIR|DIRIGENTE|^-+$/;
+const lev = (a, b) => { const m = a.length, n = b.length, d = [...Array(n + 1).keys()]; for (let i = 1; i <= m; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= n; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[n]; };
+const tok = s => sa(s).replace(/[^A-Z\s]/g, " ").split(/\s+/).filter(w => w && !STOP.has(w));
+const igual = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && lev(a, b) <= 1) || (Math.min(a.length, b.length) >= 8 && lev(a, b) <= 2 && a[0] === b[0]);
+function criaBase(lista) { const vistos = new Set(); return (lista || []).map(n => String(n).trim().replace(/\s+/g, " ")).filter(n => { const k = sa(n); if (!n || vistos.has(k)) return false; vistos.add(k); return true; }).map(nome => ({ nome, t: tok(nome) })).filter(x => x.t.length); }
+// {st: ok|ambiguo|nao|ignorado|vazio, nome, opcoes}
+function completa(raw, base) {
+  const bruto = String(raw || "").trim();
+  if (!bruto) return { st: "vazio" };
+  if (!base || !base.length || NAO_NOME.test(sa(bruto))) return { st: "ignorado" };
+  const t = tok(bruto); if (!t.length) return { st: "ignorado" };
+  const ex = base.find(c => c.t.join(" ") === t.join(" ")); if (ex) return { st: "ok", nome: ex.nome.toUpperCase() };
+  // primeiro nome: exato vence; erro de digitação só se não houver exato
+  const resto = cs => t.length > 1 ? cs.filter(c => t.slice(1).every(w => c.t.slice(1).some(x => w === x || igual(w, x) || (w.length <= 2 && x.startsWith(w))))) : cs;
+  let cs = resto(base.filter(c => c.t[0] === t[0]));
+  if (!cs.length) cs = resto(base.filter(c => igual(t[0], c.t[0])));
+  if (cs.length === 1) return { st: "ok", nome: cs[0].nome.toUpperCase() };
+  if (cs.length > 1) return { st: "ambiguo", opcoes: cs.map(c => c.nome.toUpperCase()) };
+  return { st: "nao" };
+}
+// lista de nomes colados ("Jose Maria Pedro S") -> nomes completos
+function separaLista(txt, base) {
+  const ws = String(txt || "").split(/[\s,;/]+/).filter(Boolean), out = [];
+  for (let i = 0; i < ws.length;) {
+    if (i + 1 < ws.length) { const r = completa(ws[i] + " " + ws[i + 1], base); if (r.st === "ok") { out.push(r.nome); i += 2; continue; } }
+    const r = completa(ws[i], base); out.push(r.st === "ok" ? r.nome : ws[i].toUpperCase()); i++;
+  }
+  return out;
+}
+// linhas de uma planilha/lista (cada linha = lista de células) -> nomes
+function nomesDeLinhas(linhas) {
+  const out = [], vistos = new Set(), palavra = c => /^[A-Za-zÀ-ÿ'.-]+$/.test(c);
+  for (const l of linhas) {
+    const cs = l.map(c => String(c ?? "").trim()).filter(Boolean); if (!cs.length) continue;
+    if (cs.every(c => /^(NOMES?|SOBRENOMES?|NOME COMPLETO|PUBLICADOR(ES)?|IRMAOS?|N[ºO°]?|#|LISTA.*)$/.test(sa(c)))) continue;
+    let n;
+    if (cs.length >= 2 && palavra(cs[0]) && cs[1].split(/\s+/).every(palavra) && !/\s/.test(cs[0])) n = cs[0] + " " + cs[1];
+    else n = cs.filter(c => /[A-Za-zÀ-ÿ]{2}/.test(c) && !/\d/.test(c) && !/@/.test(c)).sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length)[0];
+    if (!n) continue; n = n.replace(/\s+/g, " ").replace(/^[\s\-–•*.]+|[\s\-–•*.]+$/g, "").trim();
+    if (n.split(" ").length < 2 || n.length > 60 || vistos.has(sa(n))) continue;
+    vistos.add(sa(n)); out.push(n);
+  }
+  return out;
+}
+const linhasDeTexto = txt => String(txt || "").split(/\r?\n/).map(l => l.split(/\t|;|,|\s{2,}|\|/));
+return { criaBase, completa, separaLista, nomesDeLinhas, linhasDeTexto };
+})();
+
+return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM };
 })();

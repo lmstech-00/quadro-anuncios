@@ -80,6 +80,11 @@ label.f{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
 dialog{border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);width:min(900px,94vw);max-height:86vh;padding:14px}
 dialog::backdrop{background:#0008}
 #dlg_t{white-space:pre;overflow:auto;max-height:70vh;font:12px/1.35 ui-monospace,Consolas,monospace;background:var(--field);padding:10px;border-radius:6px;margin:0}
+#pA{--ac:#3c6e47;--acx:#fff}
+.seg button.on[data-p="arquivos"]{background:#3c6e47}
+.slotA{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.slotA small{display:block;color:var(--mut)}.slotA .nomes{font-size:13px;color:var(--ok);overflow-wrap:anywhere}
+.res li{margin:3px 0}.res .err{color:var(--err)}
 .mbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--bd);padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}
 .mbar button{flex:1 1 0;min-height:46px;padding:6px 8px;font-size:15px}
 @media(max-width:880px){
@@ -102,30 +107,55 @@ dialog::backdrop{background:#0008}
 }
 @media(max-width:560px){.g2,.g3{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.app>b{display:none}
  .lr{grid-template-columns:1fr 1fr!important;padding-bottom:8px;border-bottom:1px solid var(--bd)}.lr .lg{grid-column:1/-1}
- .seg .lon{display:none}.seg .cur{display:inline}.seg button{padding:6px 8px}}
+ .seg .lon{display:none}.seg .cur{display:inline}.seg button{padding:6px 4px;font-size:14px}}
 </style>
 </head>
 <body>
 <header class="app">
  <b>Editor do Quadro de Anúncios</b>
  <nav class="seg" aria-label="Seção">
+  <button data-p="arquivos" onclick="App.aba('arquivos')">Arquivos</button>
   <button data-p="folhas" onclick="App.aba('folhas')">Folhas</button>
-  <button data-p="indicadores" onclick="App.aba('indicadores')">Indicadores</button>
+  <button data-p="indicadores" onclick="App.aba('indicadores')"><span class="lon">Indicadores</span><span class="cur">Indic.</span></button>
   <button data-p="campo" onclick="App.aba('campo')"><span class="lon">Saídas de campo</span><span class="cur">Campo</span></button>
  </nav>
  <span id="offline"></span>
  <button id="instalar" class="s" hidden onclick="App.instalar()">Instalar</button>
 </header>
 
+<!-- ================= ARQUIVOS ================= -->
+<section class="painel" id="pA" aria-label="Arquivos" hidden>
+ <div class="top">
+  <div class="row"><b style="font-size:16px">Arquivos</b><span class="msg">Escolha os arquivos (PDF, foto ou planilha). Eles ficam guardados neste aparelho. Depois toque em <b>Ler tudo e preencher</b>.</span></div>
+ </div>
+ <main>
+  <section aria-label="Documentos"><div id="a_slots"></div></section>
+  <section aria-label="Banco de nomes e leitura">
+   <div class="card"><h3>Banco de nomes</h3>
+    <div class="msg" style="margin-bottom:6px">Nomes e sobrenomes de todos que aparecem nas programações. O app usa esta lista para completar e corrigir nomes (ex.: "Jose" → JOSÉ DA SILVA).</div>
+    <div class="row"><label class="slot" id="a_ns">Importar lista<small>TXT, CSV, Excel, PDF ou foto</small><input type="file" accept=".txt,.csv,.tsv,.xlsx,.xls,.ods,application/pdf,.pdf,image/*" onchange="AQ.importaNomes(this.files[0]);this.value=''"></label>
+     <span class="msg" id="a_nc"></span></div>
+    <label class="f">Um nome por linha<textarea id="a_nomes" rows="9" oninput="AQ.salvaNomes()" placeholder="JOSÉ DA SILVA&#10;MARIA DE SOUZA&#10;..."></textarea></label>
+    <div class="row add"><button class="s" onclick="AQ.completar()">Completar nomes em todas as abas</button></div>
+   </div>
+   <div class="card"><h3>Ler e preencher</h3>
+    <div class="row cfg"><label>Ano de referência <input id="a_ano" type="number" inputmode="numeric" style="width:90px"></label><span class="msg">Usado quando a data não traz o ano.</span></div>
+    <div class="row add"><button id="a_ler" onclick="AQ.lerTudo()">Ler tudo e preencher</button></div>
+    <div id="a_res" class="msg" role="status" style="margin-top:8px"></div>
+   </div>
+  </section>
+ </main>
+ <nav class="mbar" aria-label="Ações"><button onclick="AQ.lerTudo()">Ler tudo e preencher</button></nav>
+</section>
+
 <!-- ================= FOLHAS ================= -->
 <section class="painel" id="pF" aria-label="Folhas do quadro">
  <div class="top">
   <details id="f_det"><summary>Arquivos e opções</summary><div>
-   <div class="row" id="f_slots"></div>
+   <div class="msg">Os arquivos ficam na aba <a href="#arquivos">Arquivos</a>.</div>
    <div class="row cfg">
     <label>Ano <input id="f_ano" type="number" inputmode="numeric" style="width:84px"></label>
     <label>Congregação <input id="f_cong" style="width:min(340px,72vw)"></label>
-    <button id="f_ler" onclick="FL.lerPdfs()">Ler arquivos</button>
    </div>
    <div class="row">
     <button class="s" onclick="FL.salvarProjeto()">Salvar projeto</button>
@@ -147,10 +177,7 @@ dialog::backdrop{background:#0008}
 <section class="painel" id="pI" aria-label="Indicadores e microfones" hidden>
  <div class="top">
   <details id="i_det"><summary>Arquivos e opções</summary><div>
-   <div class="row">
-    <label class="slot" id="i_s">Programação<small id="i_n">PDF ou foto</small><input type="file" accept="application/pdf,.pdf,image/*" onchange="IN.escolher(this.files[0])"></label>
-    <button id="i_ler" onclick="IN.lerPdf()">Ler arquivo</button>
-   </div>
+   <div class="msg">O arquivo da programação fica na aba <a href="#arquivos">Arquivos</a>.</div>
    <div class="row cfg"><label>Título <input class="ti" id="i_titulo" style="width:min(380px,78vw)" oninput="IN.setTitulo(this.value)"></label></div>
    <div class="row">
     <button class="s" onclick="IN.salvarProjeto()">Salvar projeto</button>
@@ -171,10 +198,7 @@ dialog::backdrop{background:#0008}
 <section class="painel" id="pC" aria-label="Saídas de campo" hidden>
  <div class="top">
   <details id="c_det"><summary>Arquivos e opções</summary><div>
-   <div class="row">
-    <label class="slot" id="c_s">Programação de serviço de campo<small id="c_n">PDF ou fotos</small><input type="file" multiple accept="application/pdf,.pdf,image/*" onchange="CP.escolher([...this.files])"></label>
-    <button id="c_ler" onclick="CP.lerArq()">Ler arquivo</button>
-   </div>
+   <div class="msg">O arquivo das saídas de campo fica na aba <a href="#arquivos">Arquivos</a>.</div>
    <div class="row cfg"><label>Título <input class="ti" id="c_titulo" style="width:min(380px,78vw)" oninput="CP.set('titulo',this.value)"></label></div>
    <div class="row">
     <button class="s" onclick="CP.salvarProjeto()">Salvar projeto</button>
@@ -208,12 +232,31 @@ const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 
 /* ---------- comum ---------- */
 const ehPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+const ehPlanilha = f => /\.(xlsx|xls|ods|csv|tsv|txt)$/i.test(f.name) || /spreadsheet|excel|csv|text\/plain/.test(f.type);
+let _xlsx = null;
+const carregaXlsx = () => _xlsx || (_xlsx = new Promise((ok, err) => { if (window.XLSX) return ok(); const sc = document.createElement("script"); sc.src = "vendor/xlsx.full.min.js"; sc.onload = ok; sc.onerror = () => { _xlsx = null; err(new Error("não consegui carregar o leitor de planilhas.")); }; document.head.appendChild(sc); }));
+// planilha/texto -> linhas de células
+async function linhasDePlanilha(f) {
+  if (/\.(csv|tsv|txt)$/i.test(f.name) || /csv|text\/plain/.test(f.type)) return Lib.nomes.linhasDeTexto(await f.text());
+  await carregaXlsx(); const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true }), out = [];
+  for (const nm of wb.SheetNames) { XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: false, dateNF: "dd/mm/yyyy", defval: "" }).forEach(l => out.push(l)); out.push([]); }
+  return out;
+}
+// linhas de células -> página no formato do pdf.js (coluna = posição x), para os mesmos leitores de PDF
+function paginaDeLinhas(linhas) {
+  const larg = []; linhas.forEach(l => l.forEach((c, j) => { larg[j] = Math.max(larg[j] || 0, String(c ?? "").trim().length); }));
+  const x = [40]; larg.forEach((w, j) => x[j + 1] = x[j] + Math.max(4, Math.min(60, w)) * 5.2 + 18);
+  const items = [], H = 60 + linhas.length * 14;
+  linhas.forEach((l, i) => l.forEach((c, j) => { const t = String(c ?? "").trim(); if (t) items.push({ str: t, transform: [9, 0, 0, 9, x[j], H - (40 + i * 14)], width: t.length * 5 }); }));
+  return { view: [0, 0, Math.max(595, x[x.length - 1] + 40), H], items };
+}
 const App = {
   // Aceita um arquivo ou uma lista (PDFs e fotos misturados). Cada foto vira uma página.
   async paginas(arqs, aviso = () => {}) {
     const lista = Array.isArray(arqs) ? arqs : [arqs], r = [];
     for (let i = 0; i < lista.length; i++) {
       const f = lista[i];
+      if (ehPlanilha(f)) { aviso("Lendo planilha " + f.name + "…"); r.push(paginaDeLinhas(await linhasDePlanilha(f))); continue; }
       if (ehPdf(f)) {
         pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
         const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), verbosity: 0 }).promise;
@@ -302,13 +345,13 @@ const App = {
     msg("Arquivo salvo: " + nome);
   },
   aba(p) {
-    if (!["indicadores", "campo"].includes(p)) p = "folhas";
-    $("pF").hidden = p !== "folhas"; $("pI").hidden = p !== "indicadores"; $("pC").hidden = p !== "campo";
+    if (!["arquivos", "indicadores", "campo"].includes(p)) p = "folhas";
+    $("pA").hidden = p !== "arquivos"; $("pF").hidden = p !== "folhas"; $("pI").hidden = p !== "indicadores"; $("pC").hidden = p !== "campo";
     document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
-    document.querySelector('meta[name=theme-color]').content = { folhas: "#2a8587", indicadores: "#2f5fa8", campo: "#6a4c93" }[p];
+    document.querySelector('meta[name=theme-color]').content = { arquivos: "#3c6e47", folhas: "#2a8587", indicadores: "#2f5fa8", campo: "#6a4c93" }[p];
     if (location.hash !== "#" + p) history.replaceState(null, "", "#" + p);
     gravar("quadro_aba", p);
-    ({ folhas: FL, indicadores: IN, campo: CP })[p].previa();
+    ({ arquivos: AQ, folhas: FL, indicadores: IN, campo: CP })[p].previa();
   },
   modo(painel, p) {
     painel.classList.toggle("verPrev", p);
@@ -318,6 +361,15 @@ const App = {
   verTexto(obj) {
     $("dlg_t").textContent = Object.entries(obj).map(([k, v]) => `===== ${k} =====\n${String(v).trim() || "(nenhum texto encontrado)"}`).join("\n\n");
     $("dlg").showModal();
+  },
+  // troca um nome pelo completo do banco; anota ambíguos e não encontrados
+  trocaNome(raw, base, st) {
+    const v = String(raw || "").trim(); if (!v) return raw;
+    const r = Lib.nomes.completa(v, base);
+    if (r.st === "ok") { if (r.nome !== v.toUpperCase()) st.trocados++; return r.nome; }
+    if (r.st === "ambiguo") st.amb.set(v.toUpperCase(), r.opcoes);
+    if (r.st === "nao") st.nao.add(v.toUpperCase());
+    return v.toUpperCase();
   },
   _prompt: null,
   instalar() { if (App._prompt) { App._prompt.prompt(); App._prompt = null; $("instalar").hidden = true; } },
@@ -335,17 +387,16 @@ const FL = (() => {
   }
   const msg = (t, e) => { $("f_msg").textContent = t || ""; $("f_msg").className = "msg" + (e ? " err" : ""); };
 
-  $("f_slots").innerHTML = Object.entries(ROTULO).map(([k, v]) => `<label class="slot" id="f_s_${k}">${v}<small id="f_n_${k}">PDF ou fotos</small><input type="file" multiple accept="application/pdf,.pdf,image/*" onchange="FL.escolher('${k}', [...this.files])"></label>`).join("");
-  function escolher(k, fs) {
-    if (!fs || !fs.length) return; arquivos[k] = fs; $("f_s_" + k).classList.add("ok");
-    $("f_n_" + k).textContent = fs.length > 1 ? `${fs.length} arquivos` : fs[0].name;
-    if (k === "apostila") { const m = fs[0].name.match(/(\d{4})\d{2}/); if (m) $("f_ano").value = m[1]; }
-  }
-  async function lerPdfs() {
+  // arqs: { apostila, designacoes, fim_de_semana, escala } (listas de arquivos da aba Arquivos)
+  async function lerPdfs(arqs) {
+    for (const k in arquivos) delete arquivos[k];
+    for (const k in arqs) if (arqs[k] && arqs[k].length) arquivos[k] = arqs[k];
+    if (arquivos.apostila) { const m = arquivos.apostila[0].name.match(/(20\d\d)\d{2}/); if (m) $("f_ano").value = m[1]; }
+    else if ($("a_ano").value) $("f_ano").value = $("a_ano").value;
     const soNomes = !arquivos.apostila;
-    if (soNomes && !F.length) { msg("Escolha primeiro a apostila (mwb).", 1); return; }
-    if (soNomes && !Object.keys(arquivos).length) { msg("Escolha os arquivos que quer ler.", 1); return; }
-    $("f_ler").disabled = true; msg("Lendo os arquivos…");
+    if (soNomes && !F.length) { msg("Falta a apostila (mwb) na aba Arquivos.", 1); return { ok: false, texto: "falta a apostila (mwb)." }; }
+    if (soNomes && !Object.keys(arquivos).length) return { ok: false, texto: "nenhum arquivo." };
+    msg("Lendo os arquivos…");
     try {
       // sem apostila: completa as semanas que já estão no app só com os documentos escolhidos
       const sems = soNomes ? F.map(f => f.sem) : Lib.extrairSemanas(await App.paginas(arquivos.apostila, t => msg("Apostila: " + t)));
@@ -369,7 +420,7 @@ const FL = (() => {
       if (soNomes) F.forEach(f => { const n = D.daSemana(f.sem); for (const k in n) if (n[k]) f.nomes[k] = n[k]; });
       else { F = sems.map(s => ({ sem: s, nomes: D.daSemana(s) })); cur = 0; }
       const comFds = F.filter(f => f.nomes.disc_tema || f.nomes.disc_orad || f.nomes.fds_pres || f.nomes.env_orad).length;
-      const foto = Object.values(arquivos).flat().some(f => !ehPdf(f));
+      const foto = Object.values(arquivos).flat().some(f => !ehPdf(f) && !ehPlanilha(f));
       const datasFds = fimDeSemana ? [...new Set([...Object.keys(fimDeSemana.receber), ...Object.keys(fimDeSemana.enviar)])].sort() : [];
       const br = k => k.slice(8) + "/" + k.slice(5, 7) + "/" + k.slice(0, 4);
       const avFds = nFds === 0 ? " Atenção: não encontrei datas no arquivo do fim de semana — toque em \"Ver texto lido\" para ver o que veio dele."
@@ -379,8 +430,16 @@ const FL = (() => {
       const avEsc = nEsc === 0 ? " Atenção: não encontrei datas na escala de leitores — veja \"Ver texto lido\"." : nEsc > 0 ? ` Escala: ${nEsc} datas, leitor em ${comEsc} semana(s).` : "";
       msg((soNomes ? `Nomes aplicados às ${F.length} semanas que já estavam no app.` : `${F.length} semanas lidas.`) + avFds + avEsc + " " + (foto ? "Partes vieram de foto: confira os nomes com atenção." : "Confira e edite o que precisar."), nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0); desenhar(); guardar();
       if (innerWidth <= 880) $("f_det").open = false;
-    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
-    $("f_ler").disabled = false;
+      return { ok: !(nFds === 0 || (nFds > 0 && !comFds) || nEsc === 0), texto: $("f_msg").textContent };
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); return { ok: false, texto: "não consegui ler: " + e.message }; }
+  }
+  const CHAVES = ["pres", "pres_fim", "orac", "orac_fim", "dir", "leit", "n1", "n2", "n3", "n4a", "n4b", "n5a", "n5b", "n6a", "n6b", "n7", "fds_pres", "sent_dir", "sent_leit"];
+  function aplicaNomes(base, st) {
+    for (const f of F) {
+      for (const k of CHAVES) if (f.nomes[k]) f.nomes[k] = App.trocaNome(f.nomes[k], base, st);
+      for (const k of ["disc_orad", "env_orad"]) if (f.nomes[k]) { const [o, ...c] = f.nomes[k].split(" / "); f.nomes[k] = [App.trocaNome(o, base, st), ...c].join(" / "); }
+    }
+    guardar(); desenhar();
   }
 
   function setP(path, v, area) { let o = F[cur]; const p = path.split("."); for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = area ? v.split("\n") : v; previa(); guardar(); }
@@ -390,7 +449,7 @@ const FL = (() => {
   function desenhar() {
     $("f_tabs").innerHTML = F.map((f, i) => `<button class="${i == cur ? "on" : ""}${f.nomes.assembleia ? " avi" : ""}" onclick="FL.ir(${i})">${esc(f.sem.datas.replace(/ DE /g, " ").toLowerCase())}</button>`).join("");
     if (!F.length) {
-      $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha a apostila e os documentos de nomes (PDF ou fotos) e toque em <b>Ler arquivos</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
+      $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Na aba <a href="#arquivos">Arquivos</a>, escolha a apostila e os documentos de nomes (PDF, foto ou planilha) e toque em <b>Ler tudo e preencher</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
       $("f_prev").innerHTML = ""; $("f_det").open = true; return;
     }
     const s = F[cur].sem, n = F[cur].nomes; let h = "";
@@ -443,7 +502,7 @@ const FL = (() => {
   $("f_cong").addEventListener("input", () => { previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { verTexto, escolher, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { verTexto, aplicaNomes, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */
@@ -454,17 +513,20 @@ const IN = (() => {
   const mesDe = w => +String(w.data).slice(3, 5);
   const iguais = w => JSON.stringify(w.linhas[0]) === JSON.stringify(w.linhas[1]);
 
-  function escolher(f) { if (!f) return; arq = f; $("i_s").classList.add("ok"); $("i_n").textContent = f.name; }
-  async function lerPdf() {
-    if (!arq) { msg("Escolha primeiro o PDF ou a foto da programação.", 1); return; }
-    $("i_ler").disabled = true; msg("Lendo…");
+  async function lerPdf(f) {
+    arq = f; if (!arq) return { ok: false, texto: "nenhum arquivo." };
+    msg("Lendo…");
     try {
       const [pg] = await App.paginas(arq, t => msg(t)); lidoI = Lib.textoLayout([pg]); $("i_vt").hidden = false;
       D = Lib.lerIndicadores(pg); D.semanas.forEach(w => { w.sep = !iguais(w); });
-      msg(`${D.semanas.length} semanas lidas. ` + (ehPdf(arq) ? "Confira e edite o que precisar." : "Veio de foto: confira cada nome.")); desenhar(); guardar();
+      msg(`${D.semanas.length} semanas lidas. ` + (ehPdf(arq) || ehPlanilha(arq) ? "Confira e edite o que precisar." : "Veio de foto: confira cada nome.")); desenhar(); guardar();
       if (innerWidth <= 880) $("i_det").open = false;
-    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
-    $("i_ler").disabled = false;
+      return { ok: true, texto: $("i_msg").textContent };
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); return { ok: false, texto: "não consegui ler: " + e.message }; }
+  }
+  function aplicaNomes(base, st) {
+    for (const w of D.semanas) for (const r of w.linhas) for (const k of ["i1", "i2", "mic", "palco"]) if (r[k]) r[k] = App.trocaNome(r[k], base, st);
+    guardar(); desenhar();
   }
 
   function set(m, j, k, v) { const w = D.semanas[m]; w.linhas[j][k] = v; if (j === 0 && !w.sep) w.linhas[1][k] = v; previa(); guardar(); }
@@ -484,7 +546,7 @@ const IN = (() => {
   function desenhar() {
     $("i_titulo").value = D.titulo;
     if (!D.semanas.length) {
-      $("i_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF ou a foto da programação e toque em <b>Ler arquivo</b>. Ou use <b>Adicionar semana</b> para montar do zero, ou <b>Abrir projeto</b>.</div>`;
+      $("i_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Na aba <a href="#arquivos">Arquivos</a>, escolha o PDF, foto ou planilha dos indicadores e toque em <b>Ler tudo e preencher</b>. Ou use <b>Adicionar semana</b> para montar do zero.</div>`;
       $("i_prev").innerHTML = ""; $("i_det").open = true; return;
     }
     let h = "", ant = null;
@@ -529,7 +591,7 @@ const IN = (() => {
   if (s && Array.isArray(s.semanas)) D = s;
   if (D.semanas.length && innerWidth > 880) $("i_det").open = true;
   desenhar();
-  return { verTexto: () => App.verTexto({ "Programação de indicadores": lidoI }), escolher, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
+  return { verTexto: () => App.verTexto({ "Programação de indicadores": lidoI }), aplicaNomes, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
 })();
 
 /* ---------- SAÍDAS DE CAMPO ---------- */
@@ -538,18 +600,25 @@ const CP = (() => {
   let D = Lib.campoVazio(), arqs = null, lido = "";
   const msg = (t, e) => { $("c_msg").textContent = t || ""; $("c_msg").className = "msg" + (e ? " err" : ""); };
   const guardar = () => gravar("campo_v1", D);
-  function escolher(fs) { if (!fs || !fs.length) return; arqs = fs; $("c_s").classList.add("ok"); $("c_n").textContent = fs.length > 1 ? `${fs.length} arquivos` : fs[0].name; }
-  async function lerArq() {
-    if (!arqs) { msg("Escolha primeiro o PDF ou as fotos da programação.", 1); return; }
-    $("c_ler").disabled = true; msg("Lendo…");
+  async function lerArq(fs) {
+    arqs = fs; if (!arqs || !arqs.length) return { ok: false, texto: "nenhum arquivo." };
+    msg("Lendo…");
     try {
       const pgs = await App.paginas(arqs, t => msg(t)); lido = Lib.textoLayout(pgs); $("c_vt").hidden = false;
-      D = Lib.lerCampo(pgs);
-      const foto = arqs.some(f => !ehPdf(f));
-      msg(`Lido: ${D.semana.linhas.length} horários na semana, ${D.sabados.linhas.length} sábados e ${D.domingos.length} grupos no domingo. ` + (foto ? "Veio de foto: confira cada nome." : "Confira e edite o que precisar."));
-      desenhar(); guardar(); if (innerWidth <= 880) $("c_det").open = false;
-    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); }
-    $("c_ler").disabled = false;
+      const anoArq = +((arqs.map(f => f.name).join(" ").match(/(20\d\d)/) || [])[1]) || +$("a_ano").value || +$("f_ano").value || new Date().getFullYear();
+      const { D: novo, info } = Lib.lerCampo(pgs, { ano: anoArq }, D); D = novo;
+      const foto = arqs.some(f => !ehPdf(f) && !ehPlanilha(f));
+      const partes = [`${info.semana} horário(s) na semana`, `${info.sabados} sábado(s)`, `${info.domingos} grupo(s) no domingo`];
+      const t = `Lido: ${partes.join(", ")}.` + (info.manteve.length ? ` Mantive o que já estava no app em: ${info.manteve.join(", ")} (o arquivo não traz).` : "") + (info.avisos.length ? " Atenção: " + info.avisos.join(" ") : "") + " " + (foto ? "Veio de foto: confira cada nome." : "Confira e edite o que precisar.");
+      msg(t, info.avisos.length > 0); desenhar(); guardar(); if (innerWidth <= 880) $("c_det").open = false;
+      return { ok: !info.avisos.length, texto: t };
+    } catch (e) { msg("Não consegui ler: " + e.message, 1); console.error(e); return { ok: false, texto: "não consegui ler: " + e.message }; }
+  }
+  function aplicaNomes(base, st) {
+    for (const r of D.semana.linhas) { if (r.dir) r.dir = App.trocaNome(r.dir, base, st); if (r.rev) r.rev = Lib.nomes.separaLista(r.rev, base).join(", "); }
+    for (const r of D.sabados.linhas) if (r.dir) r.dir = App.trocaNome(r.dir, base, st);
+    for (const r of D.domingos) if (r.grupo && r.grupo.includes("/")) { const i = r.grupo.lastIndexOf("/"); r.grupo = r.grupo.slice(0, i + 1) + " " + App.trocaNome(r.grupo.slice(i + 1).trim(), base, st); }
+    guardar(); desenhar();
   }
   function set(path, v) { let o = D; const p = path.split("."); for (let i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = v; previa(); guardar(); }
   function setData(i, v) { const a = D.sabados.linhas[i], m = a.data.slice(3, 5); a.data = v; guardar(); if (v.slice(3, 5) !== m && /^\d{2}\/\d{2}/.test(v)) desenhar(); else previa(); }
@@ -573,16 +642,18 @@ const CP = (() => {
     $("c_titulo").value = D.titulo;
     let h = "";
     if (!D.semana.linhas.length && !D.sabados.linhas.length && !D.domingos.length)
-      h += `<div class="vazio" style="margin-bottom:10px"><b>Programação vazia.</b><br>Abra <b>Arquivos e opções</b>, escolha o PDF ou a foto da programação e toque em <b>Ler arquivo</b>. Ou preencha à mão abaixo.</div>`;
+      h += `<div class="vazio" style="margin-bottom:10px"><b>Programação vazia.</b><br>Na aba <a href="#arquivos">Arquivos</a>, escolha o PDF, foto ou planilha das saídas de campo e toque em <b>Ler tudo e preencher</b>. Ou preencha à mão abaixo.</div>`;
     h += `<div class="card"><h3>Durante a semana</h3>${inp("Local da consideração", "semana.local", D.semana.local)}`;
-    D.semana.linhas.forEach((r, i) => { h += `<div class="lr" style="--c:1.2fr .7fr 2fr auto">${inp("Dia", `semana.linhas.${i}.dia`, r.dia)}${inp("Horário", `semana.linhas.${i}.hora`, r.hora)}${inp("Dirigente", `semana.linhas.${i}.dir`, r.dir, "lg")}${bts("sem", i)}</div>`; });
+    D.semana.linhas.forEach((r, i) => { h += `<div class="lr" style="--c:1.2fr .7fr 2fr auto">${inp("Dia", `semana.linhas.${i}.dia`, r.dia)}${inp("Horário", `semana.linhas.${i}.hora`, r.hora)}${inp("Dirigente", `semana.linhas.${i}.dir`, r.dir, "lg")}${bts("sem", i)}</div>`;
+      if (r.rev || /REVEZ/i.test(r.dir || "")) h += `<div class="lr" style="--c:1fr">${inp("Nomes do revezamento (não saem na folha)", `semana.linhas.${i}.rev`, r.rev || "", "lg")}</div>`; });
     h += `<button class="s add" onclick="CP.add('sem')">Adicionar horário</button></div>`;
-    h += `<div class="card"><h3>Sábados (todos os grupos)</h3><div class="g2">${inp("Horário", "sabados.hora", D.sabados.hora)}${inp("Local da consideração", "sabados.local", D.sabados.local)}</div>`;
+    h += `<div class="card"><h3>Sábados (todos os grupos)</h3><div class="g2">${inp("Horário padrão", "sabados.hora", D.sabados.hora)}${inp("Local da consideração", "sabados.local", D.sabados.local)}</div>`;
     let ant = null;
     D.sabados.linhas.forEach((r, i) => {
       const m = +r.data.slice(3, 5); if (m !== ant) { h += `<div class="mes">${MES[m - 1] || "SEM MÊS"}</div>`; ant = m; }
       const dup = D.sabados.linhas.some((o, j) => j !== i && o.data && o.data === r.data);
-      h += `<div class="lr" style="--c:.8fr 2fr auto"><div><label class="f">Sábado${dup ? ' <b style="color:var(--err)">· data repetida</b>' : ""}<input type="text" inputmode="numeric" placeholder="00/00/0000" value="${esc(r.data)}" oninput="CP.setData(${i},this.value)"></label></div>${inp("Dirigente", `sabados.linhas.${i}.dir`, r.dir, "lg")}${bts("sab", i)}</div>`;
+      const ehSab = (() => { const m = r.data.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return !m || new Date(Date.UTC(+m[3], m[2] - 1, +m[1])).getUTCDay() === 6; })();
+      h += `<div class="lr" style="--c:.8fr .55fr 2fr auto"><div><label class="f">Data${dup ? ' <b style="color:var(--err)">· repetida</b>' : ""}${!ehSab ? ' <b style="color:var(--err)">· não é sábado</b>' : ""}<input type="text" inputmode="numeric" placeholder="00/00/0000" value="${esc(r.data)}" oninput="CP.setData(${i},this.value)"></label></div><div><label class="f">Horário<input type="text" placeholder="${esc(D.sabados.hora)}" value="${esc(r.hora || "")}" oninput="CP.set('sabados.linhas.${i}.hora',this.value)"></label></div>${inp("Dirigente", `sabados.linhas.${i}.dir`, r.dir, "lg")}${bts("sab", i)}</div>`;
     });
     h += `<button class="s add" onclick="CP.add('sab')">Adicionar sábado</button></div>`;
     h += `<div class="card"><h3>Domingos</h3>`;
@@ -608,11 +679,95 @@ const CP = (() => {
   const s = ler("campo_v1"); if (s && s.semana && s.sabados && Array.isArray(s.domingos)) D = s;
   if (innerWidth > 880) $("c_det").open = true;
   desenhar();
-  return { verTexto: () => App.verTexto({ "Programação de serviço de campo": lido }), escolher, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
+  return { verTexto: () => App.verTexto({ "Programação de serviço de campo": lido }), aplicaNomes, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
+})();
+
+/* ---------- ARQUIVOS ---------- */
+const AQ = (() => {
+  const SLOTS = [
+    ["apostila", "Apostila Vida e Ministério (mwb)", "Folhas"],
+    ["designacoes", "Designações do meio de semana", "Folhas"],
+    ["fim_de_semana", "Reunião do fim de semana (oradores)", "Folhas"],
+    ["escala", "Escala de leitores / dirigentes de A Sentinela", "Folhas"],
+    ["indicadores", "Indicadores e microfones", "Indicadores"],
+    ["campo", "Saídas de campo", "Saídas de campo"],
+  ];
+  const ACEITA = "application/pdf,.pdf,image/*,.xlsx,.xls,.ods,.csv,.tsv,.txt";
+  // arquivos guardados no aparelho (IndexedDB)
+  let db = null;
+  const abre = () => db || (db = new Promise((ok, err) => { const q = indexedDB.open("quadro", 1); q.onupgradeneeded = () => q.result.createObjectStore("arquivos"); q.onsuccess = () => ok(q.result); q.onerror = () => { db = null; err(q.error); }; }));
+  const tx = async (modo, fn) => { const d = await abre(); return new Promise((ok, err) => { const t = d.transaction("arquivos", modo), q = fn(t.objectStore("arquivos")); t.oncomplete = () => ok(q && q.result); t.onerror = () => err(t.error); }); };
+  const pega = k => tx("readonly", s => s.get(k)).catch(() => null), poe = (k, v) => tx("readwrite", s => s.put(v, k)).catch(() => {}), tira = k => tx("readwrite", s => s.delete(k)).catch(() => {});
+  const mem = {};
+  const comoFiles = v => (v || []).map(x => x instanceof File ? x : new File([x.blob], x.name, { type: x.type, lastModified: x.lastModified }));
+  async function carrega() { for (const [k] of SLOTS) { const v = await pega(k); if (v && v.length) mem[k] = comoFiles(v); } desenhar(); }
+  function desenhar() {
+    $("a_slots").innerHTML = SLOTS.map(([k, rot, vai]) => {
+      const fs = mem[k] || [];
+      return `<div class="card slotA"><div><h3 style="margin:0">${rot}</h3><small>vai para a aba ${vai}</small>
+        ${fs.length ? `<div class="nomes">${fs.map(f => esc(f.name)).join("<br>")}</div>` : `<small>nenhum arquivo</small>`}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><label class="slot${fs.length ? " ok" : ""}" style="padding:6px 12px">${fs.length ? "Trocar" : "Escolher"}<input type="file" multiple accept="${ACEITA}" onchange="AQ.escolher('${k}',[...this.files]);this.value=''"></label>
+        ${fs.length ? `<button class="s" onclick="AQ.remover('${k}')">Remover</button>` : ""}</div></div>`;
+    }).join("");
+  }
+  async function escolher(k, fs) {
+    if (!fs.length) return; mem[k] = fs; desenhar();
+    await poe(k, fs.map(f => ({ name: f.name, type: f.type, lastModified: f.lastModified, blob: f })));
+  }
+  async function remover(k) { delete mem[k]; desenhar(); await tira(k); }
+  // banco de nomes
+  const lista = () => $("a_nomes").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const base = () => Lib.nomes.criaBase(lista());
+  function conta() { const n = base().length; $("a_nc").textContent = n ? `${n} nome(s)` : "nenhum nome ainda"; }
+  function salvaNomes() { gravar("nomes_v1", $("a_nomes").value); conta(); }
+  async function importaNomes(f) {
+    if (!f) return; $("a_nc").textContent = "Lendo " + f.name + "…";
+    try {
+      let linhas;
+      if (ehPlanilha(f)) linhas = await linhasDePlanilha(f);
+      else linhas = Lib.textoLayout(await App.paginas([f], t => { $("a_nc").textContent = t; })).split("\n").map(l => l.trim().split(/\s{2,}/));
+      const novos = Lib.nomes.nomesDeLinhas(linhas), atuais = lista(), chave = x => x.normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+      const ja = new Set(atuais.map(chave)), soma = novos.filter(n => !ja.has(chave(n)));
+      $("a_nomes").value = [...atuais, ...soma].join("\n"); salvaNomes();
+      $("a_nc").textContent = `${soma.length} nome(s) novo(s) de ${f.name}; ${base().length} no total.` + (novos.length ? "" : " Não encontrei nomes (precisa de nome e sobrenome).");
+    } catch (e) { $("a_nc").textContent = "Não consegui ler: " + e.message; }
+  }
+  function resumoNomes(st) {
+    let t = `${st.trocados} nome(s) completado(s) ou corrigido(s).`;
+    if (st.amb.size) t += ` Ambíguos (escolha à mão): ${[...st.amb].slice(0, 8).map(([k, o]) => `${k} → ${o.join(" ou ")}`).join("; ")}${st.amb.size > 8 ? "…" : ""}.`;
+    if (st.nao.size) t += ` Fora do banco: ${[...st.nao].slice(0, 12).join(", ")}${st.nao.size > 12 ? "…" : ""}.`;
+    return t;
+  }
+  function completar(silencioso) {
+    const b = base(); if (!b.length) { if (!silencioso) $("a_res").innerHTML = `<span class="err">O banco de nomes está vazio.</span>`; return null; }
+    const st = { trocados: 0, amb: new Map(), nao: new Set() };
+    FL.aplicaNomes(b, st); IN.aplicaNomes(b, st); CP.aplicaNomes(b, st);
+    if (!silencioso) $("a_res").innerHTML = `<ul class="res"><li>${esc(resumoNomes(st))}</li></ul>`;
+    return st;
+  }
+  async function lerTudo() {
+    const tem = k => mem[k] && mem[k].length;
+    if (!SLOTS.some(([k]) => tem(k))) { $("a_res").innerHTML = `<span class="err">Escolha pelo menos um arquivo.</span>`; return; }
+    $("a_ler").disabled = true; const res = [];
+    const linha = (aba, r) => `<li class="${r.ok ? "" : "err"}"><b>${aba}:</b> ${esc(r.texto)} <a href="#${{ Folhas: "folhas", Indicadores: "indicadores", "Saídas de campo": "campo" }[aba]}">abrir</a></li>`;
+    try {
+      if (["apostila", "designacoes", "fim_de_semana", "escala"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: mem.apostila, designacoes: mem.designacoes, fim_de_semana: mem.fim_de_semana, escala: mem.escala }))); }
+      if (tem("indicadores")) { $("a_res").textContent = "Lendo os indicadores…"; res.push(linha("Indicadores", await IN.lerPdf(mem.indicadores[0]))); }
+      if (tem("campo")) { $("a_res").textContent = "Lendo as saídas de campo…"; res.push(linha("Saídas de campo", await CP.lerArq(mem.campo))); }
+      const st = completar(true);
+      if (st) res.push(`<li><b>Banco de nomes:</b> ${esc(resumoNomes(st))}</li>`);
+      else res.push(`<li>Banco de nomes vazio: os nomes ficaram como estão nos arquivos.</li>`);
+    } catch (e) { res.push(`<li class="err">Erro: ${esc(e.message)}</li>`); console.error(e); }
+    $("a_res").innerHTML = `<ul class="res">${res.join("")}</ul>`; $("a_ler").disabled = false;
+  }
+  const n0 = ler("nomes_v1"); if (typeof n0 === "string") $("a_nomes").value = n0; conta();
+  $("a_ano").value = $("f_ano").value || new Date().getFullYear();
+  carrega();
+  return { escolher, remover, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
 })();
 
 /* ---------- início, instalação e offline ---------- */
-App.aba(location.hash.slice(1) || ler("quadro_aba") || "folhas");
+App.aba(location.hash.slice(1) || ler("quadro_aba") || "arquivos");
 addEventListener("hashchange", () => App.aba(location.hash.slice(1)));
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); App._prompt = e; $("instalar").hidden = false; });
 addEventListener("appinstalled", () => { $("instalar").hidden = true; });
