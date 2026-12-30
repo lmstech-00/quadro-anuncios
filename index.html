@@ -85,6 +85,11 @@ dialog::backdrop{background:#0008}
 .slotA{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .slotA small{display:block;color:var(--mut)}.slotA .nomes{font-size:13px;color:var(--ok);overflow-wrap:anywhere}
 .res li{margin:3px 0}.res .err{color:var(--err)}
+.arq{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--bd);margin-top:8px;padding-top:8px}
+.arqN b{overflow-wrap:anywhere;font-size:14px}.arqN small{display:block;color:var(--mut)}.arqB{display:flex;gap:6px}
+.okv{color:var(--ok);font-size:13px;font-weight:600}.errv{color:var(--err);font-size:13px;font-weight:600}
+.nfgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}#a_nf .arq:first-child{border-top:0;margin-top:0;padding-top:0}
+@media(max-width:560px){.nfgrid{grid-template-columns:1fr}.arq{grid-template-columns:1fr}}
 .mbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--bd);padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:8px}
 .mbar button{flex:1 1 0;min-height:46px;padding:6px 8px;font-size:15px}
 @media(max-width:880px){
@@ -127,14 +132,16 @@ dialog::backdrop{background:#0008}
 <section class="painel" id="pA" aria-label="Arquivos" hidden>
  <div class="top">
   <div class="row"><b style="font-size:16px">Arquivos</b><span class="msg">Escolha os arquivos (PDF, foto ou planilha). Eles ficam guardados neste aparelho. Depois toque em <b>Ler tudo e preencher</b>.</span></div>
+  <div class="row"><span class="okv" id="a_resumo"></span></div>
  </div>
  <main>
   <section aria-label="Documentos"><div id="a_slots"></div></section>
   <section aria-label="Banco de nomes e leitura">
    <div class="card"><h3>Banco de nomes</h3>
     <div class="msg" style="margin-bottom:6px">Nomes e sobrenomes de todos que aparecem nas programações. O app usa esta lista para completar e corrigir nomes (ex.: "Jose" → JOSÉ DA SILVA).</div>
-    <div class="row"><label class="slot" id="a_ns">Importar lista<small>TXT, CSV, Excel, PDF ou foto</small><input type="file" accept=".txt,.csv,.tsv,.xlsx,.xls,.ods,application/pdf,.pdf,image/*" onchange="AQ.importaNomes(this.files[0]);this.value=''"></label>
-     <span class="msg" id="a_nc"></span></div>
+    <div class="nfgrid"><label class="slot" id="a_ns">Importar lista<small>TXT, CSV, Excel, PDF ou foto</small><input type="file" accept=".txt,.csv,.tsv,.xlsx,.xls,.ods,application/pdf,.pdf,image/*" onchange="AQ.importaNomes(this.files[0]);this.value=''"></label>
+     <div id="a_nf" aria-label="Listas importadas"></div></div>
+    <div class="msg" id="a_nc" style="margin-top:6px"></div>
     <label class="f">Um nome por linha<textarea id="a_nomes" rows="9" oninput="AQ.salvaNomes()" placeholder="JOSÉ DA SILVA&#10;MARIA DE SOUZA&#10;..."></textarea></label>
     <div class="row add"><button class="s" onclick="AQ.completar()">Completar nomes em todas as abas</button></div>
    </div>
@@ -143,6 +150,7 @@ dialog::backdrop{background:#0008}
     <div class="row add"><button id="a_ler" onclick="AQ.lerTudo()">Ler tudo e preencher</button></div>
     <div id="a_res" class="msg" role="status" style="margin-top:8px"></div>
    </div>
+   <div class="card"><h3>Histórico</h3><div id="a_log"></div></div>
   </section>
  </main>
  <nav class="mbar" aria-label="Ações"><button onclick="AQ.lerTudo()">Ler tudo e preencher</button></nav>
@@ -223,7 +231,7 @@ dialog::backdrop{background:#0008}
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=10"></script>
+<script src="lib.js?v=11"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -693,44 +701,132 @@ const AQ = (() => {
     ["campo", "Saídas de campo", "Saídas de campo"],
   ];
   const ACEITA = "application/pdf,.pdf,image/*,.xlsx,.xls,.ods,.csv,.tsv,.txt";
-  // arquivos guardados no aparelho (IndexedDB)
+  // ---- armazenamento no aparelho (IndexedDB); cada arquivo guarda o conteúdo e o comprovante
   let db = null;
   const abre = () => db || (db = new Promise((ok, err) => { const q = indexedDB.open("quadro", 1); q.onupgradeneeded = () => q.result.createObjectStore("arquivos"); q.onsuccess = () => ok(q.result); q.onerror = () => { db = null; err(q.error); }; }));
   const tx = async (modo, fn) => { const d = await abre(); return new Promise((ok, err) => { const t = d.transaction("arquivos", modo), q = fn(t.objectStore("arquivos")); t.oncomplete = () => ok(q && q.result); t.onerror = () => err(t.error); }); };
-  const pega = k => tx("readonly", s => s.get(k)).catch(() => null), poe = (k, v) => tx("readwrite", s => s.put(v, k)).catch(() => {}), tira = k => tx("readwrite", s => s.delete(k)).catch(() => {});
-  const mem = {};
-  const comoFiles = v => (v || []).map(x => x instanceof File ? x : new File([x.blob], x.name, { type: x.type, lastModified: x.lastModified }));
-  async function carrega() { for (const [k] of SLOTS) { const v = await pega(k); if (v && v.length) mem[k] = comoFiles(v); } desenhar(); }
+  const pega = k => tx("readonly", s => s.get(k)), poe = (k, v) => tx("readwrite", s => s.put(v, k)), tira = k => tx("readwrite", s => s.delete(k));
+  const mem = {};      // slot -> [{name, type, size, lastModified, blob, enviadoEm, hash, info, ok}]
+  let fontes = [];     // listas de nomes importadas: [{id, name, size, enviadoEm, hash, nomes:[...], blob, ok}]
+  const kb = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
+  const quando = t => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  async function codigo(blob) {
+    try { const h = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()); return [...new Uint8Array(h)].slice(0, 5).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase(); }
+    catch (e) { return "T" + blob.size; }
+  }
+  async function descreve(f) {
+    try {
+      if (ehPlanilha(f)) { const l = (await linhasDePlanilha(f)).filter(x => x.some(c => String(c ?? "").trim())); return `${l.length} linha(s)`; }
+      if (ehPdf(f)) { pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js"; const d = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), verbosity: 0 }).promise; return `${d.numPages} página(s)`; }
+      if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name)) return "imagem";
+    } catch (e) { return "não abriu: " + (e.message || e); }
+    return "";
+  }
+  // histórico de envios
+  const log = (acao, slot, nome) => { const h = ler("arquivos_log") || []; h.unshift({ t: Date.now(), acao, slot, nome }); gravar("arquivos_log", h.slice(0, 40)); mostraLog(); };
+  const rotulo = k => (SLOTS.find(x => x[0] === k) || [, k === "nomes" ? "Banco de nomes" : k])[1];
+  function mostraLog() {
+    const h = ler("arquivos_log") || [];
+    $("a_log").innerHTML = h.length ? `<ul class="res">${h.slice(0, 15).map(x => `<li><small>${quando(x.t)}</small> — <b>${esc(x.acao)}</b>: ${esc(x.nome)} <small>(${esc(rotulo(x.slot))})</small></li>`).join("")}</ul>` : `<span class="msg">Nenhum envio ainda.</span>`;
+  }
+  // confere: lê de volta do aparelho e compara o código com o do envio
+  async function confere(k) {
+    let guardado = null; try { guardado = await pega(k); } catch (e) {}
+    for (const a of mem[k] || []) { const g = (guardado || []).find(x => x.name === a.name && x.enviadoEm === a.enviadoEm); a.ok = !!g && g.blob && g.blob.size === a.size && (await codigo(g.blob)) === a.hash; }
+  }
+  async function carrega() {
+    for (const [k] of SLOTS) {
+      try {
+        const v = await pega(k); if (!v || !v.length) continue;
+        mem[k] = v.map(x => ({ size: x.blob ? x.blob.size : 0, ...x }));
+        // arquivos enviados antes do comprovante existir: gera o comprovante agora
+        if (mem[k].some(a => !a.hash)) { for (const a of mem[k]) if (!a.hash && a.blob) { a.hash = await codigo(a.blob); a.enviadoEm = a.enviadoEm || a.lastModified || Date.now(); a.info = await descreve(a.blob); } await poe(k, mem[k].map(({ ok, ...x }) => x)); }
+        await confere(k);
+      } catch (e) { console.warn(e); }
+    }
+    try { const v = await pega("nomes_fontes"); if (v) fontes = v; for (const f of fontes) f.ok = !!f.blob && f.blob.size === f.size && (await codigo(f.blob)) === f.hash; } catch (e) {}
+    desenhar(); desenhaFontes();
+  }
+  const linhaArq = (k, a, i, tipo) => `<div class="arq"><div class="arqN"><b>${esc(a.name)}</b>
+     <small>${kb(a.size)}${a.info ? " · " + esc(a.info) : ""} · enviado ${quando(a.enviadoEm)} · código ${a.hash}</small>
+     <span class="${a.ok ? "okv" : a.ok === false ? "errv" : "msg"}">${a.ok ? "✓ guardado neste aparelho e conferido" : a.ok === false ? "✗ não confere — envie de novo" : "conferindo…"}</span></div>
+     <div class="arqB"><button class="s" onclick="AQ.abrir('${tipo}','${k}',${i})">Abrir</button><button class="s" onclick="AQ.${tipo === "slot" ? "removerUm" : "removerFonte"}('${k}',${i})">Remover</button></div></div>`;
   function desenhar() {
+    const n = SLOTS.filter(([k]) => mem[k] && mem[k].length).length;
+    $("a_resumo").textContent = `${n} de ${SLOTS.length} documentos guardados neste aparelho.`;
     $("a_slots").innerHTML = SLOTS.map(([k, rot, vai]) => {
       const fs = mem[k] || [];
-      return `<div class="card slotA"><div><h3 style="margin:0">${rot}</h3><small>vai para a aba ${vai}</small>
-        ${fs.length ? `<div class="nomes">${fs.map(f => esc(f.name)).join("<br>")}</div>` : `<small>nenhum arquivo</small>`}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><label class="slot${fs.length ? " ok" : ""}" style="padding:6px 12px">${fs.length ? "Trocar" : "Escolher"}<input type="file" multiple accept="${ACEITA}" onchange="AQ.escolher('${k}',[...this.files]);this.value=''"></label>
-        ${fs.length ? `<button class="s" onclick="AQ.remover('${k}')">Remover</button>` : ""}</div></div>`;
+      return `<div class="card"><div class="slotA"><div><h3 style="margin:0">${rot}</h3><small>vai para a aba ${vai}</small>${fs.length ? "" : `<br><small>nenhum arquivo</small>`}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><label class="slot${fs.length ? " ok" : ""}" style="padding:6px 12px">${fs.length ? "Adicionar" : "Escolher"}<input type="file" multiple accept="${ACEITA}" onchange="AQ.escolher('${k}',[...this.files]);this.value=''"></label>
+        ${fs.length > 1 ? `<button class="s" onclick="AQ.remover('${k}')">Remover todos</button>` : ""}</div></div>
+        ${fs.map((a, i) => linhaArq(k, a, i, "slot")).join("")}</div>`;
     }).join("");
   }
-  async function escolher(k, fs) {
-    if (!fs.length) return; mem[k] = fs; desenhar();
-    await poe(k, fs.map(f => ({ name: f.name, type: f.type, lastModified: f.lastModified, blob: f })));
+  function desenhaFontes() {
+    $("a_nf").innerHTML = fontes.length ? fontes.map((f, i) => linhaArq("nomes", { ...f, info: `${f.nomes.length} nome(s)` }, i, "fonte")).join("") : "";
   }
-  async function remover(k) { delete mem[k]; desenhar(); await tira(k); }
-  // banco de nomes
+  async function escolher(k, fs) {
+    if (!fs.length) return;
+    const novos = [];
+    for (const f of fs) novos.push({ name: f.name, type: f.type, size: f.size, lastModified: f.lastModified, blob: f, enviadoEm: Date.now(), hash: await codigo(f), info: "lendo…", ok: null });
+    // mesmo nome = substitui; nome novo = acrescenta (várias fotos/páginas)
+    mem[k] = [...(mem[k] || []).filter(a => !novos.some(n => n.name === a.name)), ...novos]; desenhar();
+    for (const a of novos) a.info = await descreve(a.blob);
+    try { await poe(k, mem[k].map(({ ok, ...x }) => x)); } catch (e) { console.error(e); }
+    await confere(k); desenhar();
+    novos.forEach(a => log(a.ok ? "enviado e conferido" : "falhou ao guardar", k, a.name));
+  }
+  async function removerUm(k, i) {
+    const a = (mem[k] || [])[i]; if (!a || !confirm(`Remover "${a.name}" deste aparelho?`)) return;
+    mem[k].splice(i, 1); if (!mem[k].length) delete mem[k];
+    try { mem[k] ? await poe(k, mem[k].map(({ ok, ...x }) => x)) : await tira(k); } catch (e) {}
+    log("removido", k, a.name); desenhar();
+  }
+  async function remover(k) {
+    if (!confirm(`Remover todos os arquivos de "${rotulo(k)}"?`)) return;
+    (mem[k] || []).forEach(a => log("removido", k, a.name)); delete mem[k]; try { await tira(k); } catch (e) {} desenhar();
+  }
+  function abrir(tipo, k, i) {
+    const a = tipo === "slot" ? (mem[k] || [])[i] : fontes[i]; if (!a || !a.blob) return;
+    const u = URL.createObjectURL(a.blob), w = window.open(u, "_blank");
+    if (!w) { const l = document.createElement("a"); l.href = u; l.download = a.name; document.body.appendChild(l); l.click(); l.remove(); }
+    setTimeout(() => URL.revokeObjectURL(u), 120000);
+  }
+  // ---- banco de nomes
+  const chave = x => x.normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase().replace(/\s+/g, " ").trim();
   const lista = () => $("a_nomes").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const base = () => Lib.nomes.criaBase(lista());
-  function conta() { const n = base().length; $("a_nc").textContent = n ? `${n} nome(s)` : "nenhum nome ainda"; }
+  function conta(extra) { const n = base().length; $("a_nc").textContent = (extra ? extra + " " : "") + (n ? `${n} nome(s) no banco.` : "nenhum nome ainda."); }
   function salvaNomes() { gravar("nomes_v1", $("a_nomes").value); conta(); }
+  const guardaFontes = () => poe("nomes_fontes", fontes.map(({ ok, ...x }) => x)).catch(e => console.error(e));
   async function importaNomes(f) {
     if (!f) return; $("a_nc").textContent = "Lendo " + f.name + "…";
     try {
       let linhas;
       if (ehPlanilha(f)) linhas = await linhasDePlanilha(f);
       else linhas = Lib.textoLayout(await App.paginas([f], t => { $("a_nc").textContent = t; })).split("\n").map(l => l.trim().split(/\s{2,}/));
-      const novos = Lib.nomes.nomesDeLinhas(linhas), atuais = lista(), chave = x => x.normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+      const novos = Lib.nomes.nomesDeLinhas(linhas), atuais = lista();
       const ja = new Set(atuais.map(chave)), soma = novos.filter(n => !ja.has(chave(n)));
-      $("a_nomes").value = [...atuais, ...soma].join("\n"); salvaNomes();
-      $("a_nc").textContent = `${soma.length} nome(s) novo(s) de ${f.name}; ${base().length} no total.` + (novos.length ? "" : " Não encontrei nomes (precisa de nome e sobrenome).");
+      $("a_nomes").value = [...atuais, ...soma].join("\n"); gravar("nomes_v1", $("a_nomes").value);
+      fontes = fontes.filter(x => x.name !== f.name);
+      fontes.push({ id: Date.now(), name: f.name, type: f.type, size: f.size, enviadoEm: Date.now(), hash: await codigo(f), nomes: novos, blob: f });
+      await guardaFontes();
+      const g = await pega("nomes_fontes").catch(() => null), u = fontes[fontes.length - 1], gu = (g || []).find(x => x.id === u.id);
+      u.ok = !!gu && gu.blob && gu.blob.size === u.size && (await codigo(gu.blob)) === u.hash;
+      desenhaFontes(); log(u.ok ? `lista importada (${novos.length} nomes)` : "falhou ao guardar", "nomes", f.name);
+      conta(`${f.name}: ${novos.length} nome(s) lido(s), ${soma.length} novo(s).` + (novos.length ? "" : " Não encontrei nomes (precisa de nome e sobrenome)."));
     } catch (e) { $("a_nc").textContent = "Não consegui ler: " + e.message; }
+  }
+  async function removerFonte(_, i) {
+    const f = fontes[i]; if (!f) return;
+    // nomes desta lista que não vieram de outra lista importada
+    const outras = new Set(fontes.filter((_, j) => j !== i).flatMap(x => x.nomes).map(chave)), daLista = new Set(f.nomes.map(chave));
+    const sai = lista().filter(n => daLista.has(chave(n)) && !outras.has(chave(n)));
+    const tirarNomes = sai.length && confirm(`Remover "${f.name}"?\n\nOK = remover o arquivo e os ${sai.length} nome(s) que vieram dele.\nCancelar = não remover nada.`);
+    if (!tirarNomes && sai.length) return;
+    if (!sai.length && !confirm(`Remover "${f.name}"?`)) return;
+    if (sai.length) { const s = new Set(sai.map(chave)); $("a_nomes").value = lista().filter(n => !s.has(chave(n))).join("\n"); gravar("nomes_v1", $("a_nomes").value); }
+    fontes.splice(i, 1); await guardaFontes(); desenhaFontes(); log(`removido${sai.length ? ` (com ${sai.length} nomes)` : ""}`, "nomes", f.name); conta();
   }
   function resumoNomes(st) {
     let t = `${st.trocados} nome(s) completado(s) ou corrigido(s).`;
@@ -746,24 +842,27 @@ const AQ = (() => {
     return st;
   }
   async function lerTudo() {
-    const tem = k => mem[k] && mem[k].length;
+    const tem = k => mem[k] && mem[k].length, fl = k => tem(k) ? mem[k].map(a => a.blob instanceof File ? a.blob : new File([a.blob], a.name, { type: a.type, lastModified: a.lastModified })) : null;
     if (!SLOTS.some(([k]) => tem(k))) { $("a_res").innerHTML = `<span class="err">Escolha pelo menos um arquivo.</span>`; return; }
     $("a_ler").disabled = true; const res = [];
     const linha = (aba, r) => `<li class="${r.ok ? "" : "err"}"><b>${aba}:</b> ${esc(r.texto)} <a href="#${{ Folhas: "folhas", Indicadores: "indicadores", "Saídas de campo": "campo" }[aba]}">abrir</a></li>`;
     try {
-      if (["apostila", "designacoes", "fim_de_semana", "escala"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: mem.apostila, designacoes: mem.designacoes, fim_de_semana: mem.fim_de_semana, escala: mem.escala }))); }
-      if (tem("indicadores")) { $("a_res").textContent = "Lendo os indicadores…"; res.push(linha("Indicadores", await IN.lerPdf(mem.indicadores[0]))); }
-      if (tem("campo")) { $("a_res").textContent = "Lendo as saídas de campo…"; res.push(linha("Saídas de campo", await CP.lerArq(mem.campo))); }
+      if (["apostila", "designacoes", "fim_de_semana", "escala"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: fl("apostila"), designacoes: fl("designacoes"), fim_de_semana: fl("fim_de_semana"), escala: fl("escala") }))); }
+      if (tem("indicadores")) { $("a_res").textContent = "Lendo os indicadores…"; res.push(linha("Indicadores", await IN.lerPdf(fl("indicadores")[0]))); }
+      if (tem("campo")) { $("a_res").textContent = "Lendo as saídas de campo…"; res.push(linha("Saídas de campo", await CP.lerArq(fl("campo")))); }
       const st = completar(true);
       if (st) res.push(`<li><b>Banco de nomes:</b> ${esc(resumoNomes(st))}</li>`);
       else res.push(`<li>Banco de nomes vazio: os nomes ficaram como estão nos arquivos.</li>`);
+      log("lidos e aplicados", "todos", SLOTS.filter(([k]) => tem(k)).map(([k]) => mem[k].map(a => a.name).join(", ")).join("; "));
     } catch (e) { res.push(`<li class="err">Erro: ${esc(e.message)}</li>`); console.error(e); }
     $("a_res").innerHTML = `<ul class="res">${res.join("")}</ul>`; $("a_ler").disabled = false;
   }
-  const n0 = ler("nomes_v1"); if (typeof n0 === "string") $("a_nomes").value = n0; conta();
+  // início: desenha primeiro, para os campos aparecerem mesmo se algo falhar depois
+  desenhar(); mostraLog();
+  try { const n0 = ler("nomes_v1"); if (typeof n0 === "string") $("a_nomes").value = n0; conta(); } catch (e) { console.error(e); }
   $("a_ano").value = $("f_ano").value || new Date().getFullYear();
   carrega();
-  return { escolher, remover, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
+  return { escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
 })();
 
 /* ---------- início, instalação e offline ---------- */
