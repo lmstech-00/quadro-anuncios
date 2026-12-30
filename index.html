@@ -240,7 +240,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=14"></script>
+<script src="lib.js?v=15"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -512,7 +512,7 @@ const FL = (() => {
     <div class="g2">${N("pres", "Presidente")}${N("orac", "Oração inicial")}</div></div>`;
     s.itens.forEach((it, i) => {
       const p = `sem.itens.${i}.`; let ns = "";
-      if ([4, 5, 6].includes(it.num)) ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante)")}</div>`;
+      if ([4, 5, 6].includes(it.num)) ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante) — deixe vazio se for individual")}</div>`;
       else if (it.num == 8) ns = `<div class="g2">${N("dir", "Dirigente")}${N("leit", "Leitor")}</div>`;
       else ns = N("n" + it.num, "Nome");
       h += `<div class="card"><h3>Parte ${it.num}</h3><div class="g3">${campo("Título", p + "titulo", it.titulo)}${campo("Minutos", p + "minutos", it.minutos)}${campo("Etiqueta", p + "tag", it.tag)}</div>${campo("Descrição (um parágrafo por linha)", p + "paragrafos", (it.paragrafos || []).join("\n"), 1)}${ns}</div>`;

@@ -672,7 +672,8 @@ function desenharFolha(sem, nomes, congregacao, P, E) {
   const parte = (y, it) => {
     const n = it.num, b = base1(y), bt = base1(y, ROW, FS_PARTE);
     txt(X_NUM, bt, String(n), true, FS_PARTE); txt(X_TIT, bt, it.titulo, true, FS_PARTE);
-    const par = [4, 5, 6].includes(n) && !SEM_PAR.has(it.titulo);
+    // dupla (nome / ajudante) só quando há o segundo nome; parte individual (discurso etc.) fica sem a barra
+    const par = [4, 5, 6].includes(n) && !SEM_PAR.has(it.titulo) && String(nomes[`n${n}b`] || "").trim() !== "";
     if ([1, 2, 3, 7].includes(n)) nome(`n${n}`, X_VAL, b);
     else if ([4, 5, 6].includes(n)) {
       if (par) { nome(`n${n}a`, X_N1R, b, "r"); txt(X_SLASH, b, "/", true, FS, PRETO, "c"); nome(`n${n}b`, X_VAL, b); }
