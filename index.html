@@ -260,7 +260,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=19"></script>
+<script src="lib.js?v=20"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -852,8 +852,9 @@ const AQ = (() => {
   }
   const linhaArq = (k, a, i, tipo) => `<div class="arq"><div class="arqN"><b>${esc(a.name)}</b>
      <small>${kb(a.size)}${a.info ? " · " + esc(a.info) : ""} · enviado ${quando(a.enviadoEm)} · código ${a.hash}</small>
-     <span class="${a.ok ? "okv" : a.ok === false ? "errv" : "msg"}">${a.ok ? "✓ guardado neste aparelho e conferido" : a.ok === false ? "✗ não confere — envie de novo" : "conferindo…"}</span></div>
-     <div class="arqB"><button class="s" onclick="AQ.abrir('${tipo}','${k}',${i})">Abrir</button><button class="s" onclick="AQ.${tipo === "slot" ? "removerUm" : "removerFonte"}('${k}',${i})">Remover</button></div></div>`;
+     <span class="${a.ok ? "okv" : a.ok === false ? "errv" : "msg"}">${a.ok ? "✓ guardado neste aparelho e conferido" : a.ok === false ? "✗ não confere — envie de novo" : "conferindo…"}</span>
+     ${a.lido ? `<span style="display:block" class="${a.lido.ok ? "okv" : "errv"}">${a.lido.ok ? "✓" : "⚠"} lido ${quando(a.lido.t)}: ${esc(a.lido.texto)}</span>` : ""}</div>
+     <div class="arqB">${tipo === "slot" ? `<button class="s" id="ler_${k}_${i}" onclick="AQ.lerUm('${k}',${i})">Ler</button>` : ""}<button class="s" onclick="AQ.abrir('${tipo}','${k}',${i})">Abrir</button><button class="s" onclick="AQ.${tipo === "slot" ? "removerUm" : "removerFonte"}('${k}',${i})">Remover</button></div></div>`;
   function desenhar() {
     const n = SLOTS.filter(([k]) => mem[k] && mem[k].length).length;
     $("a_resumo").textContent = `${n} de ${SLOTS.length} documentos guardados neste aparelho.`;
@@ -944,6 +945,28 @@ const AQ = (() => {
     if (!silencioso) $("a_res").innerHTML = `<ul class="res"><li>${esc(resumoNomes(st))}</li></ul>`;
     return st;
   }
+  const comoFile = a => a.blob instanceof File ? a.blob : new File([a.blob], a.name, { type: a.type, lastModified: a.lastModified });
+  // lê só um arquivo e preenche a aba dele (a apostila recria as semanas, então os outros documentos das folhas entram junto)
+  async function lerUm(k, i) {
+    const a = (mem[k] || [])[i]; if (!a || !a.blob) return;
+    const bt = $(`ler_${k}_${i}`); if (bt) { bt.disabled = true; bt.textContent = "Lendo…"; }
+    $("a_res").textContent = `Lendo ${a.name}…`;
+    let r;
+    try {
+      if (k === "indicadores") r = await IN.lerPdf(comoFile(a));
+      else if (k === "campo") r = await CP.lerArq([comoFile(a)]);
+      else {
+        const arqs = { [k]: [comoFile(a)] };
+        if (k === "apostila") for (const x of ["designacoes", "fim_de_semana", "escala", "sentinela"]) if (mem[x] && mem[x].length) arqs[x] = mem[x].map(comoFile);
+        r = await FL.lerPdfs(arqs);
+      }
+      const st = completar(true); if (st && r.ok) r.texto += " Banco de nomes: " + st.trocados + " nome(s) completado(s).";
+    } catch (e) { r = { ok: false, texto: "não consegui ler: " + e.message }; console.error(e); }
+    a.lido = { ok: r.ok, texto: r.texto, t: Date.now() };
+    const aba = SLOTS.find(x => x[0] === k)[2];
+    $("a_res").innerHTML = `<ul class="res"><li class="${r.ok ? "" : "err"}"><b>${esc(a.name)} → ${aba}:</b> ${esc(r.texto)} <a href="#${{ Folhas: "folhas", Indicadores: "indicadores", "Saídas de campo": "campo" }[aba]}">abrir</a></li></ul>`;
+    log(r.ok ? "lido e aplicado" : "falhou ao ler", k, a.name); desenhar();
+  }
   async function lerTudo() {
     const tem = k => mem[k] && mem[k].length, fl = k => tem(k) ? mem[k].map(a => a.blob instanceof File ? a.blob : new File([a.blob], a.name, { type: a.type, lastModified: a.lastModified })) : null;
     if (!SLOTS.some(([k]) => tem(k))) { $("a_res").innerHTML = `<span class="err">Escolha pelo menos um arquivo.</span>`; return; }
@@ -967,7 +990,7 @@ const AQ = (() => {
   carrega();
   function salvaFixo(v) { gravar("sent_dir_fixo", v.trim()); FL.aplicaFixos(); }
   try { $("a_sdir").value = ler("sent_dir_fixo") || ""; } catch (e) {}
-  return { registra: (acao, nome) => log(acao, "papiro", nome), salvaFixo, escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
+  return { registra: (acao, nome) => log(acao, "papiro", nome), salvaFixo, escolher, remover, removerUm, removerFonte, abrir, lerUm, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
 })();
 
 /* ---------- INTEGRAÇÃO COM O PAPIRO ---------- */
