@@ -171,7 +171,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
    <div class="row cfg">
     <label>Ano <input id="f_ano" type="number" inputmode="numeric" style="width:84px"></label>
     <label>Congregação <input id="f_cong" style="width:min(340px,72vw)"></label>
-    <label>Conteúdo adicional <input id="f_adic" style="width:min(340px,72vw)" placeholder="sai na linha de baixo da congregação"></label>
+    <label>Conteúdo adicional <b id="f_adic_sem" style="font-weight:600"></b> <input id="f_adic" style="width:min(340px,72vw)" placeholder="só desta folha — sai na linha de baixo da congregação"></label>
    </div>
    <div class="row">
     <button class="s" onclick="FL.salvarProjeto()">Salvar projeto</button>
@@ -241,7 +241,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=16"></script>
+<script src="lib.js?v=17"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -504,14 +504,14 @@ const FL = (() => {
     $("f_tabs").innerHTML = F.map((f, i) => `<button class="${i == cur ? "on" : ""}${f.nomes.assembleia ? " avi" : ""}" onclick="FL.ir(${i})">${esc(f.sem.datas.replace(/ DE /g, " ").toLowerCase())}</button>`).join("");
     if (!F.length) {
       $("f_form").innerHTML = `<div class="vazio"><b>Nenhuma semana ainda.</b><br>Na aba <a href="#arquivos">Arquivos</a>, escolha a apostila e os documentos de nomes (PDF, foto ou planilha) e toque em <b>Ler tudo e preencher</b>. Ou use <b>Abrir projeto</b> para continuar um trabalho salvo.</div>`;
-      $("f_prev").innerHTML = ""; $("f_det").open = true; return;
+      $("f_prev").innerHTML = ""; $("f_det").open = true; $("f_adic").value = ""; $("f_adic").disabled = true; $("f_adic_sem").textContent = ""; return;
     }
     const s = F[cur].sem, n = F[cur].nomes; let h = "";
+    $("f_adic").value = n.adicional || ""; $("f_adic").disabled = false; $("f_adic_sem").textContent = "(" + s.datas.replace(/ DE /g, " ").toLowerCase() + ")";
     if (n.assembleia) h += `<div class="aviso">Assembleia nesta semana: ${esc(n.assembleia)}. A folha sai com o conteúdo da apostila; preencha o que precisar.</div>`;
     h += `<div class="card"><h3>Cabeçalho</h3><div class="g3">${campo("Datas", "sem.datas", s.datas)}${campo("Leitura", "sem.leitura", s.leitura)}${campo("Cântico inicial", "sem.cantico_inicial", s.cantico_inicial)}</div>
     <div class="g3">${campo("Cântico do meio", "sem.cantico_meio", s.cantico_meio)}${campo("Cântico final", "sem.cantico_final", s.cantico_final)}${campo("Min. iniciais", "sem.min_iniciais", s.min_iniciais)}</div>
-    <div class="g2">${N("pres", "Presidente")}${N("orac", "Oração inicial")}</div>
-    ${campo("Conteúdo adicional desta semana (vazio = usa o geral)", "nomes.adicional", n.adicional)}</div>`;
+    <div class="g2">${N("pres", "Presidente")}${N("orac", "Oração inicial")}</div></div>`;
     s.itens.forEach((it, i) => {
       const p = `sem.itens.${i}.`; let ns = "";
       if ([4, 5, 6].includes(it.num)) ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante) — deixe vazio se for individual")}</div>`;
@@ -532,7 +532,7 @@ const FL = (() => {
       const P = Lib.paraSvg(medidor); Lib.desenharFolha(norm(F[cur]).sem, comAdic(F[cur]), $("f_cong").value, P, App.estilo.get("folhas")); $("f_prev").innerHTML = P.svg();
     }, 120);
   }
-  const comAdic = f => ({ ...f.nomes, adicional: (f.nomes.adicional || "").trim() || $("f_adic").value.trim() });
+  const comAdic = f => ({ ...f.nomes, adicional: (f.nomes.adicional || "").trim() });   // só da própria folha
   function norm(f) { const c = JSON.parse(JSON.stringify(f)); c.sem.itens.forEach(i => { i.paragrafos = (i.paragrafos || []).filter(p => String(p).trim()); }); return c; }
 
   async function baixar(todas) {
@@ -542,21 +542,22 @@ const FL = (() => {
     doc.setProperties({ title: "Reuniões da semana" });
     await App.salvarArquivo(todas ? "folhas_do_quadro.pdf" : "folha_" + F[cur].sem.datas.replace(/\W+/g, "_").toLowerCase() + ".pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
   }
-  const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, adic: $("f_adic").value, ano: $("f_ano").value, estilo: App.estilo.get("folhas") })], { type: "application/json" }), msg);
+  const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, ano: $("f_ano").value, estilo: App.estilo.get("folhas") })], { type: "application/json" }), msg);
   async function abrirProjeto(f) {
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if ("adic" in j) $("f_adic").value = j.adic || ""; if (j.ano) $("f_ano").value = j.ano; if (j.estilo) { App.estilo.trocar("folhas", j.estilo); App.painelEstilo("folhas"); } desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if (j.ano) $("f_ano").value = j.ano; if (j.estilo) { App.estilo.trocar("folhas", j.estilo); App.painelEstilo("folhas"); } desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
     catch (e) { msg("Esse arquivo não é um projeto das folhas.", 1); }
   }
   function limpar() { if (!confirm("Apagar todas as semanas das folhas neste aparelho?")) return; F = []; cur = 0; guardar(); desenhar(); msg(""); }
-  function guardar() { gravar("quadro_v1", { F, cong: $("f_cong").value, adic: $("f_adic").value, ano: $("f_ano").value }); }
+  function guardar() { gravar("quadro_v1", { F, cong: $("f_cong").value, ano: $("f_ano").value }); }
 
   $("f_cong").value = Lib.CONGREGACAO; $("f_ano").value = new Date().getFullYear();
   const s = ler("quadro_v1");
-  if (s) { if (Array.isArray(s.F)) F = s.F; if (s.cong) $("f_cong").value = s.cong; if (s.adic) $("f_adic").value = s.adic; if (s.ano) $("f_ano").value = s.ano; }
+  if (s) { if (Array.isArray(s.F)) F = s.F; if (s.cong) $("f_cong").value = s.cong; if (s.ano) $("f_ano").value = s.ano; }
   if (F.length && innerWidth > 880) $("f_det").open = true;
   $("f_cong").addEventListener("input", () => { previa(); guardar(); });
-  $("f_adic").addEventListener("input", () => { previa(); guardar(); });
+  // conteúdo adicional: pertence à folha aberta
+  $("f_adic").addEventListener("input", () => { if (!F[cur]) return; F[cur].nomes.adicional = $("f_adic").value; previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
   return { verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
