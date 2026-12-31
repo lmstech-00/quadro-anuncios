@@ -1,7 +1,7 @@
 // Guarda o app no aparelho para funcionar sem internet.
 // Ao mudar qualquer arquivo, aumente a versão abaixo.
-const VERSAO = "quadro-v21";
-const ARQUIVOS = ["./", "index.html", "lib.js?v=21", "manifest.webmanifest",
+const VERSAO = "quadro-v22";
+const ARQUIVOS = ["./", "index.html", "lib.js?v=22", "manifest.webmanifest",
   "vendor/pdf.min.js", "vendor/pdf.worker.min.js", "vendor/jspdf.umd.min.js",
   "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
   "vendor/ocr/tesseract.min.js"];

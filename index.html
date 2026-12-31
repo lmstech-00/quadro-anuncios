@@ -195,6 +195,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
    <div class="row">
     <button class="s" onclick="FL.salvarProjeto()">Salvar projeto</button>
     <label class="s slot" style="padding:6px 12px">Abrir projeto<input type="file" accept=".json,application/json" onchange="FL.abrirProjeto(this.files[0]);this.value=''"></label>
+    <label class="s slot" style="padding:6px 12px" title="Envie folhas (PDF) que o app já gerou para recuperar as semanas">Recuperar de PDF<input type="file" multiple accept="application/pdf,.pdf" onchange="FL.recuperar([...this.files]);this.value=''"></label>
     <button class="s" onclick="FL.limpar()">Limpar tudo</button>
     <span style="flex:1"></span>
     <button class="s hideM" onclick="FL.baixar(false)">PDF desta semana</button>
@@ -260,7 +261,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=21"></script>
+<script src="lib.js?v=22"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -591,7 +592,9 @@ const FL = (() => {
     if (!F.length) { msg("Ainda não há semanas para gerar.", 1); return; }
     const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" }); const P = Lib.paraPdf(doc);
     (todas ? F : [F[cur]]).forEach((f, i) => { if (i) doc.addPage(); const c = norm(f); Lib.desenharFolha(c.sem, comAdic(c), $("f_cong").value, P, App.estilo.get("folhas")); });
-    doc.setProperties({ title: "Reuniões da semana" });
+    // os dados vão dentro do PDF: assim a folha pode ser recuperada exatamente depois
+    const dadosPdf = { app: "quadro-anuncios", v: 1, cong: $("f_cong").value, ano: $("f_ano").value, F: (todas ? F : [F[cur]]).map(f => JSON.parse(JSON.stringify(f))) };
+    doc.setProperties({ title: "Reuniões da semana", keywords: "quadro-anuncios:" + encodeURIComponent(JSON.stringify(dadosPdf)) });
     await App.salvarArquivo(todas ? "folhas_do_quadro.pdf" : "folha_" + F[cur].sem.datas.replace(/\W+/g, "_").toLowerCase() + ".pdf", new Blob([doc.output("arraybuffer")], { type: "application/pdf" }), msg);
   }
   const salvarProjeto = () => App.salvarArquivo("projeto_quadro.json", new Blob([JSON.stringify({ F, cong: $("f_cong").value, ano: $("f_ano").value, estilo: App.estilo.get("folhas") })], { type: "application/json" }), msg);
@@ -599,6 +602,43 @@ const FL = (() => {
     if (!f) return;
     try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.F)) throw 0; F = j.F; cur = 0; if (j.cong) $("f_cong").value = j.cong; if (j.ano) $("f_ano").value = j.ano; if (j.estilo) { App.estilo.trocar("folhas", j.estilo); App.painelEstilo("folhas"); } desenhar(); guardar(); msg("Projeto aberto: " + f.name); }
     catch (e) { msg("Esse arquivo não é um projeto das folhas.", 1); }
+  }
+  // recupera semanas a partir de folhas (PDF) que o próprio app gerou
+  const inicio = (f, ano, todas) => { const m = f.sem.datas.match(/^\s*(\d+)(?:\s*[-–]\s*\d+)?\s+DE\s+([A-Za-zÀ-ÿ]+)/i); if (!m) return "9999";
+    const MS = ["janeiro","fevereiro","marco","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"], mes = MS.indexOf(m[2].normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase()) + 1;
+    const jan = todas.some(x => /JANEIRO|FEVEREIRO/i.test(x.sem.datas)), a = mes === 12 && jan ? ano - 1 : ano;
+    return `${a}-${String(mes).padStart(2, "0")}-${String(+m[1]).padStart(2, "0")}`; };
+  async function recuperar(fs) {
+    fs = [].concat(fs || []).filter(Boolean); if (!fs.length) return { ok: false, texto: "nenhum arquivo." };
+    const novas = [], exatos = [], lidos = [], falhou = [];
+    for (const f of fs) {
+      if (!ehPdf(f)) { falhou.push(f.name + " (precisa ser o PDF gerado pelo app)"); continue; }
+      try {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+        const d = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), verbosity: 0 }).promise;
+        const kw = ((await d.getMetadata().catch(() => ({}))).info || {}).Keywords || "";
+        if (kw.startsWith("quadro-anuncios:")) {
+          const j = JSON.parse(decodeURIComponent(kw.slice(16)));
+          j.F.forEach(x => novas.push(x)); if (j.cong) $("f_cong").value = j.cong; exatos.push(f.name); continue;
+        }
+        const pgs = []; for (let p = 1; p <= d.numPages; p++) { const pg = await d.getPage(p); pgs.push({ view: pg.view, items: (await pg.getTextContent()).items }); }
+        const r = Lib.lerFolhas(pgs);
+        if (!r.length) { falhou.push(f.name + " (não parece uma folha do app)"); continue; }
+        r.forEach(x => { if (x.cong) $("f_cong").value = x.cong; novas.push({ sem: x.sem, nomes: x.nomes }); }); lidos.push(f.name);
+      } catch (e) { falhou.push(f.name + " (" + e.message + ")"); console.error(e); }
+    }
+    if (!novas.length) { const t = "nada recuperado. " + falhou.join("; "); msg(t, 1); return { ok: false, texto: t }; }
+    const ano = +$("f_ano").value || new Date().getFullYear(), todas = [...F, ...novas];
+    let trocadas = 0, somadas = 0;
+    for (const n of novas) {
+      const k = inicio(n, ano, todas), i = F.findIndex(f => inicio(f, ano, todas) === k);
+      if (i >= 0) { F[i] = n; trocadas++; } else { F.push(n); somadas++; }
+    }
+    F.sort((a, b) => inicio(a, ano, F) < inicio(b, ano, F) ? -1 : 1);
+    cur = Math.max(0, F.indexOf(novas[0])); desenhar(); guardar();
+    const t = `${novas.length} semana(s) recuperada(s): ${novas.map(n => n.sem.datas.toLowerCase()).join(", ")}` + (trocadas ? ` — ${trocadas} substituíram a semana que estava no app` : "") + (somadas ? `, ${somadas} nova(s)` : "") + "."
+      + (lidos.length ? " Lidas pela posição do texto na folha: confira as descrições e os nomes." : " Dados exatos (estavam guardados dentro do PDF).") + (falhou.length ? " Não li: " + falhou.join("; ") + "." : "");
+    msg(t, !!falhou.length); return { ok: !falhou.length, texto: t };
   }
   function limpar() { if (!confirm("Apagar todas as semanas das folhas neste aparelho?")) return; F = []; cur = 0; guardar(); desenhar(); msg(""); }
   function guardar() { gravar("quadro_v1", { F, cong: $("f_cong").value, ano: $("f_ano").value }); }
@@ -614,7 +654,7 @@ const FL = (() => {
   $("f_adic").addEventListener("input", () => { if (!F[cur]) return; F[cur].nomes.adicional = $("f_adic").value; previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { dados: () => ({ F, ano: +$("f_ano").value || new Date().getFullYear() }), addParte, secaoParte, moveParte, tiraParte, verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { dados: () => ({ F, ano: +$("f_ano").value || new Date().getFullYear() }), addParte, secaoParte, moveParte, tiraParte, verTexto, aplicaNomes, aplicaFixos, lerPdfs, recuperar, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */
@@ -802,6 +842,7 @@ const AQ = (() => {
     ["fim_de_semana", "Reunião do fim de semana (oradores)", "Folhas"],
     ["escala", "Escala de leitores / dirigentes de A Sentinela", "Folhas"],
     ["sentinela", "A Sentinela — edições de estudo (pode ser mais de uma)", "Folhas"],
+    ["recuperar", "Folhas já prontas (PDF gerado pelo app) — recuperar semanas", "Folhas"],
     ["indicadores", "Indicadores e microfones", "Indicadores"],
     ["campo", "Saídas de campo", "Saídas de campo"],
   ];
@@ -957,6 +998,7 @@ const AQ = (() => {
     try {
       if (k === "indicadores") r = await IN.lerPdf(comoFile(a));
       else if (k === "campo") r = await CP.lerArq([comoFile(a)]);
+      else if (k === "recuperar") r = await FL.recuperar([comoFile(a)]);
       else {
         const arqs = { [k]: [comoFile(a)] };
         if (k === "apostila") for (const x of ["designacoes", "fim_de_semana", "escala", "sentinela"]) if (mem[x] && mem[x].length) arqs[x] = mem[x].map(comoFile);
@@ -976,6 +1018,7 @@ const AQ = (() => {
     const linha = (aba, r) => `<li class="${r.ok ? "" : "err"}"><b>${aba}:</b> ${esc(r.texto)} <a href="#${{ Folhas: "folhas", Indicadores: "indicadores", "Saídas de campo": "campo" }[aba]}">abrir</a></li>`;
     try {
       if (["apostila", "designacoes", "fim_de_semana", "escala", "sentinela"].some(tem)) { $("a_res").textContent = "Lendo os arquivos das folhas…"; res.push(linha("Folhas", await FL.lerPdfs({ apostila: fl("apostila"), designacoes: fl("designacoes"), fim_de_semana: fl("fim_de_semana"), escala: fl("escala"), sentinela: fl("sentinela") }))); }
+      if (tem("recuperar")) { $("a_res").textContent = "Recuperando as folhas prontas…"; res.push(linha("Folhas", await FL.recuperar(fl("recuperar")))); }
       if (tem("indicadores")) { $("a_res").textContent = "Lendo os indicadores…"; res.push(linha("Indicadores", await IN.lerPdf(fl("indicadores")[0]))); }
       if (tem("campo")) { $("a_res").textContent = "Lendo as saídas de campo…"; res.push(linha("Saídas de campo", await CP.lerArq(fl("campo")))); }
       const st = completar(true);

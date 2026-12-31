@@ -793,6 +793,129 @@ function desenharFolha(sem, nomes, congregacao, P, E) {
   return y;
 }
 
+// Lê de volta uma folha que o próprio app gerou (PDF): uma semana por página.
+// Usa a posição de cada texto na página, igual a desenharFolha coloca.
+function lerFolha(pag) {
+  const H = pag.view ? pag.view[3] - pag.view[1] : 841.89;
+  const its = pag.items.filter(i => String(i.str).trim()).map(i => { const x = i.transform[4], fs = Math.abs(i.transform[3]); return { s: String(i.str).trim(), x, r: x + i.width, c: x + i.width / 2, y: H - i.transform[5], fs }; });
+  if (!its.length) return null;
+  // tamanho de letra da aparência (escala): a maior fonte da página é o título
+  let k = Math.max(...its.map(i => i.fs)) / FS_TIT1; if (!(k > 0.5 && k < 2.2)) k = 1;
+  const perto = (a, b, t = 2.5) => Math.abs(a - b) <= t, fsIgual = (a, b) => Math.abs(a - b * k) < 0.6 * k;
+  // o PDF às vezes junta textos vizinhos num pedaço só: "4 Título" e "NOME / AJUDANTE"
+  for (const i of [...its]) {
+    const mN = i.s.match(/^(\d{1,2})\s+(\S.*)$/);
+    if (mN && perto(i.x, X_NUM, 2.5) && fsIgual(i.fs, FS_PARTE)) { its.push({ ...i, s: mN[2], x: X_TIT, c: (X_TIT + i.r) / 2 }); i.s = mN[1]; i.r = i.x + 4 * k; i.c = i.x + 2 * k; continue; }
+    const mP = i.s.match(/^(.+?)\s+\/\s+(.+)$/);
+    if (mP && i.x < X_N1R - 2 && i.r > X_VAL + 2 && i.x > X_COL) {
+      its.push({ ...i, s: "/", x: X_SLASH - 1, r: X_SLASH + 1, c: X_SLASH }, { ...i, s: mP[2], x: X_VAL, c: (X_VAL + i.r) / 2 });
+      i.s = mP[1]; i.r = X_N1R; i.c = (i.x + X_N1R) / 2;
+    }
+  }
+  const linhas = [];
+  for (const it of its.sort((a, b) => a.y - b.y || a.x - b.x)) { const l = linhas.find(l => perto(l.y, it.y, 2)); if (l) l.its.push(it); else linhas.push({ y: it.y, its: [it] }); }
+  linhas.forEach(l => l.its.sort((a, b) => a.x - b.x));
+  const em = (l, x, t = 3) => l.its.find(i => perto(i.x, x, t)), dir = (l, x) => l.its.find(i => perto(i.r, x, 3));
+  const val = l => { const v = l.its.filter(i => i.x >= X_VAL - 2); return v.map(i => i.s).join(" "); };
+  const sem = { datas: "", leitura: "", paginas: [], itens: [], legendas: [], cantico_inicial: "", cantico_meio: "", cantico_final: "", min_iniciais: 1, min_finais: 3 };
+  const nomes = {}; let cong = "";
+  const minDe = t => { const m = String(t).match(/\((\d+)\s*min\)/); return m ? +m[1] : null; };
+  const canDe = l => { const c = l.its.find(i => perto(i.x, X_TXT, 3) && /^C[âa]ntico\s+\d+/i.test(i.s)); return c ? c.s.match(/\d+/)[0] : ""; };
+  // título com a data (centralizado, fonte maior) — a primeira linha com dia e mês
+  const tit = its.find(i => fsIgual(i.fs, FS_TIT2) && /\d/.test(i.s) && /DE\s+[A-ZÇ]/i.test(i.s));
+  if (!tit) return null;
+  sem.datas = tit.s.replace(/1\.º/g, "1").replace(/(\d)\s*–\s*(\d)/g, "$1-$2").replace(/\s+/g, " ").trim();
+  // congregação + conteúdo adicional (mesma fonte, linhas logo abaixo)
+  const congs = linhas.filter(l => l.y > tit.y && l.its.length === 1 && fsIgual(l.its[0].fs, FS_CONG) && perto(l.its[0].x, X_TXT, 3));
+  const lPres = linhas.find(l => l.its.some(i => perto(i.x, X_COL, 3)) && em(l, X_LAB, 3) && /presid/i.test(em(l, X_LAB, 3).s));
+  if (!lPres) return null;
+  const antes = congs.filter(l => l.y < lPres.y);
+  if (antes.length) { cong = antes[0].its[0].s; const ad = antes.slice(1).map(l => l.its[0].s).join(" ").trim(); if (ad) nomes.adicional = ad; }
+  sem.leitura = em(lPres, X_COL, 3).s.toUpperCase().replace(/–/g, "-");
+  nomes.pres = val(lPres);
+  // faixas coloridas (texto branco da faixa)
+  const faixas = linhas.filter(l => l.its.some(i => fsIgual(i.fs, FS_BARRA) && perto(i.x, X_BTXT, 3)));
+  const fdsT = linhas.find(l => l.its.some(i => fsIgual(i.fs, FS_FDS) && perto(i.c, X_CENTRO, 25) && l.y > (faixas[2] ? faixas[2].y : 0)));
+  const fimMeio = fdsT ? fdsT.y : 1e9;
+  const fMeio = faixas.filter(l => l.y < fimMeio).slice(0, 3), fFds = faixas.filter(l => l.y > fimMeio);
+  const SEC = ["tesouros", "ministerio", "vida"];
+  // linhas entre o presidente e a 1.ª faixa: cântico/oração e comentários iniciais
+  for (const l of linhas.filter(l => l.y > lPres.y && (!fMeio[0] || l.y < fMeio[0].y))) {
+    const c = canDe(l); if (c) sem.cantico_inicial = c;
+    const lab = em(l, X_LAB, 3); if (lab && /ora/i.test(lab.s)) nomes.orac = val(l);
+    const ci = l.its.find(i => perto(i.x, X_TXT, 3) && /coment/i.test(i.s)); if (ci && minDe(ci.s) !== null) sem.min_iniciais = minDe(ci.s);
+  }
+  // partes
+  const ehNum = l => { const n = em(l, X_NUM, 2.5); return n && fsIgual(n.fs, FS_PARTE) && /^\d{1,2}$/.test(n.s) ? n : null; };
+  const lFin = linhas.find(l => l.y < fimMeio && l.its.some(i => perto(i.x, X_TXT, 3) && /coment[áa]rios\s+finais/i.test(i.s)) || (l.y < fimMeio && l.y > (fMeio[2] || { y: 1e9 }).y && l.its.some(i => perto(i.x, X_TXT, 3) && minDe(i.s) !== null) && em(l, X_LAB, 3) && /presid/i.test(em(l, X_LAB, 3).s)));
+  const fimPartes = lFin ? lFin.y : fimMeio;
+  const corpo = linhas.filter(l => fMeio[0] && l.y > fMeio[0].y && l.y < fimPartes);
+  let atual = null; const partes = [];
+  const secDe = y => { let s = null; fMeio.forEach((f, i) => { if (y > f.y) s = SEC[i]; }); return s; };
+  for (const l of corpo) {
+    if (fMeio.includes(l)) { atual = null; continue; }
+    const n = ehNum(l);
+    if (n) {
+      const titulo = l.its.filter(i => i.x > X_NUM + 5 && i.x < X_COL - 5 && fsIgual(i.fs, FS_PARTE)).map(i => i.s).join(" ");
+      const it = { num: +n.s, titulo, minutos: null, tag: "", paragrafos: [], secao: secDe(l.y) }; sem.itens.push(it);
+      atual = { it, desc: [] }; partes.push(atual);
+      const k = `n${it.num}`, lab = em(l, X_LAB, 3);
+      if (lab && /dirig/i.test(lab.s)) { nomes.dir = val(l); if (!/estudo b[ií]blico de congrega/i.test(titulo)) it.estudo = true; }
+      else if (it.secao === "ministerio") {
+        const a = dir(l, X_N1R), barra = l.its.find(i => i.s === "/" && perto(i.c, X_SLASH, 4)), b = l.its.filter(i => i.x >= X_VAL - 2 && i !== a && i !== barra).map(i => i.s).join(" ");
+        if (barra && a) { nomes[k + "a"] = a.s; nomes[k + "b"] = b; } else nomes[k + "a"] = (a ? a.s + " " : "") + b, nomes[k + "a"] = nomes[k + "a"].trim();
+      } else nomes[k] = val(l);
+      const lei = l.its.find(i => perto(i.x, X_COL, 3) && !fsIgual(i.fs, FS_PARTE)); if (lei) atual.desc.push(lei.s);
+      continue;
+    }
+    if (!atual) { if (secDe(l.y) === "vida") { const c = canDe(l); if (c) sem.cantico_meio = c; } continue; }
+    const d = l.its.filter(i => i.x < X_LAB - 8).map(i => i.s).join(" "); if (d) atual.desc.push(d);
+    const lab = em(l, X_LAB, 3); if (lab && /leitor/i.test(lab.s)) nomes.leit = val(l);
+  }
+  // comentários finais, cântico e oração finais
+  if (lFin) {
+    const ci = lFin.its.find(i => perto(i.x, X_TXT, 3)); if (ci && minDe(ci.s) !== null) sem.min_finais = minDe(ci.s);
+    nomes.pres_fim = val(lFin);
+    const prox = linhas.find(l => l.y > lFin.y + 5 && l.y < fimMeio);
+    if (prox) { const c = canDe(prox); if (c) sem.cantico_final = c; const lab = em(prox, X_LAB, 3); if (lab && /ora/i.test(lab.s)) nomes.orac_fim = val(prox); }
+  }
+  // fim de semana
+  if (fdsT) {
+    const lSem = linhas.find(l => l.y > fdsT.y && l.y < (fFds[0] ? fFds[0].y : 1e9) && l.its.some(i => perto(i.x, X_TXT, 3)));
+    if (lSem) nomes.fds_pres = val(lSem);
+    fFds.forEach((f, i) => {
+      const t = f.its.map(x => x.s).join(" "), fim = fFds[i + 1] ? fFds[i + 1].y : 1e9, reg = linhas.filter(l => l.y > f.y + 3 && l.y < fim && l.y < f.y + 2 * ROW + 8);
+      const tipo = /SENTINELA/i.test(t) ? "sent" : /ENVIAD/i.test(t) ? "env" : /DISCURSO/i.test(t) ? "disc" : ["disc", "sent", "env"][i];
+      if (tipo === "sent") {
+        nomes.sent_tema = reg.map(l => l.its.filter(x => perto(x.x, X_TXT, 3)).map(x => x.s).join(" ")).filter(Boolean).join(" ");
+        reg.forEach(l => { const lab = em(l, X_LAB, 3); if (lab && /dirig/i.test(lab.s)) nomes.sent_dir = val(l); if (lab && /leitor/i.test(lab.s)) nomes.sent_leit = val(l); });
+      } else {
+        const tema = reg.map(l => l.its.filter(x => x.c > X_TEMA_LAB + 25 && x.c < X_ORAD_L - 5).map(x => x.s).join(" ")).filter(Boolean).join(" ");
+        const orad = reg.map(l => l.its.filter(x => x.c > 420).map(x => x.s).join(" ")).filter(Boolean).join(" ");
+        nomes[tipo + "_tema"] = tema; nomes[tipo + "_orad"] = orad;
+      }
+    });
+  }
+  // descrição -> minutos, etiqueta e parágrafo (o inverso de montaDesc)
+  const tipos = new Map(secoes(sem).map(x => [x.it, x]));
+  for (const p of partes) {
+    const it = p.it, x = tipos.get(it);
+    let t = p.desc.join(" ").replace(/\s+/g, " ").trim();
+    const m = t.match(/^\((\d+)\s*min\)\s*/); if (m) { it.minutos = +m[1]; t = t.slice(m[0].length).trim(); }
+    if (x.secao === "ministerio") { const k = t.indexOf("—"); const tag = k < 0 ? "" : t.slice(0, k).trim(); it.tag = tag; t = (k < 0 ? t : t.slice(k + 1)).trim(); }
+    else if (x.secao === "vida" && x.tipo === "normal") { it.tag = t === "Consideração." ? "" : t; t = ""; }
+    it.paragrafos = t ? [t] : [];
+  }
+  return { sem, nomes, cong };
+}
+function lerFolhas(pags) {
+  const out = [];
+  for (const p of pags) {
+    const r = lerFolha(p); if (r) out.push(r);
+  }
+  return out;
+}
+
 function paraPdf(doc) {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   return {
@@ -813,7 +936,7 @@ function paraSvg(medirDoc) {
   };
 }
 
-return { desenharFolha, paraPdf, paraSvg, CONGREGACAO };
+return { desenharFolha, lerFolha, lerFolhas, paraPdf, paraSvg, CONGREGACAO };
 })();
 
 const I = (() => {// Tabela "Programação indicadores e microfones": leitura do PDF e desenho.
