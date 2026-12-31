@@ -260,7 +260,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=20"></script>
+<script src="lib.js?v=21"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -606,6 +606,8 @@ const FL = (() => {
   $("f_cong").value = Lib.CONGREGACAO; $("f_ano").value = new Date().getFullYear();
   const s = ler("quadro_v1");
   if (s) { if (Array.isArray(s.F)) F = s.F; if (s.cong) $("f_cong").value = s.cong; if (s.ano) $("f_ano").value = s.ano; }
+  // semanas lidas antes: tira referência/lição que ficou grudada no nome
+  if (F.reduce((n, f) => n + Lib.separaRefs(f.sem, f.nomes), 0)) guardar();
   if (F.length && innerWidth > 880) $("f_det").open = true;
   $("f_cong").addEventListener("input", () => { previa(); guardar(); });
   // conteúdo adicional: pertence à folha aberta

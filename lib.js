@@ -234,6 +234,31 @@ function secoes(sem) {
   });
 }
 
+// "EZE. 14:12-23 (TH LIÇÃO 2) JOSÉ DA SILVA" -> referência/lição vão para a descrição da parte, o nome fica só o nome
+const RE_REF = /(?:^|\s)((?:[1-3]\s*)?[A-Za-zÀ-ÿ]{1,6}\.?\s*\d{1,3}\s*:\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*:\s*\d{1,3})?(?:\s*,\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?)*)?\s*((?:\((?:th|lmd)\b[^)]*\)\s*)*)(?=\s|$)/i;
+const kRef = t => String(t).normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+function fmtRef(ref, par) {
+  let t = "";
+  if (ref) { const m = ref.trim().match(/^((?:[1-3]\s*)?)([A-Za-zÀ-ÿ]+)\.?\s*(.*)$/); t = m[1] + m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase() + ". " + m[3].replace(/\s+/g, "").replace(/-/g, "–").replace(/,/g, ", "); }
+  if (par) t += (t ? " " : "") + par.trim().replace(/\s+/g, " ").toLowerCase();
+  return t;
+}
+function separaRef(nome) {
+  const s = String(nome || ""), m = s.match(RE_REF); if (!m || (!m[1] && !m[2])) return null;
+  const resto = (s.slice(0, m.index) + " " + s.slice(m.index + m[0].length)).replace(/\s+/g, " ").replace(/^[\s,;–—-]+|[\s,;–—-]+$/g, "");
+  return { nome: resto, desc: fmtRef(m[1], m[2]) };
+}
+function separaRefs(sem, nomes) {
+  if (!sem || !nomes) return 0; let n = 0;
+  for (const it of sem.itens || []) for (const suf of ["", "a", "b"]) {
+    const k = `n${it.num}${suf}`, r = separaRef(nomes[k]); if (!r) continue;
+    nomes[k] = r.nome; n++;
+    const ps = it.paragrafos || (it.paragrafos = []);
+    if (!kRef(ps.join(" ")).includes(kRef(r.desc))) ps.push(r.desc);
+  }
+  return n;
+}
+
 const D = (() => {// Porta de designacoes.py: lê os PDFs de nomes e monta os nomes de cada semana.
 const MESES = { janeiro: 1, fevereiro: 2, "março": 3, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
 const ABREV = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
@@ -446,6 +471,7 @@ class Designacoes {
     }
     // tema do estudo de A Sentinela: semana do artigo que cruza esta semana
     for (const ds of opcoes) { const a = this.sentinela.find(x => ds.some(dt => dt >= x.ini && dt <= x.fim)); if (a) { nomes.sent_tema = a.tema; break; } }
+    separaRefs(sem, nomes);
     if (!("assembleia" in nomes) && dMeio.some(dt => this.assembleias.has(dm(dt)))) nomes.assembleia = "ASSEMBLEIA";
     return nomes;
   }
@@ -1189,5 +1215,5 @@ const linhasDeTexto = txt => String(txt || "").split(/\r?\n/).map(l => l.split(/
 return { criaBase, completa, separaLista, nomesDeLinhas, linhasDeTexto };
 })();
 
-return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM, ESTILOS, secoes };
+return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM, ESTILOS, secoes, separaRef, separaRefs };
 })();
