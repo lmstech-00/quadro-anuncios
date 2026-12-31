@@ -1152,12 +1152,12 @@ function completa(raw, base) {
   if (!bruto) return { st: "vazio" };
   if (!base || !base.length || NAO_NOME.test(sa(bruto))) return { st: "ignorado" };
   const t = tok(bruto); if (!t.length) return { st: "ignorado" };
-  const ex = base.find(c => c.t.join(" ") === t.join(" ")); if (ex) return { st: "ok", nome: ex.nome.toUpperCase() };
+  const ex = base.find(c => c.t.join(" ") === t.join(" ")); if (ex) return { st: "ok", nome: ex.nome.toUpperCase(), orig: ex.nome };
   // primeiro nome: exato vence; erro de digitação só se não houver exato
   const resto = cs => t.length > 1 ? cs.filter(c => t.slice(1).every(w => c.t.slice(1).some(x => w === x || igual(w, x) || (w.length <= 2 && x.startsWith(w))))) : cs;
   let cs = resto(base.filter(c => c.t[0] === t[0]));
   if (!cs.length) cs = resto(base.filter(c => igual(t[0], c.t[0])));
-  if (cs.length === 1) return { st: "ok", nome: cs[0].nome.toUpperCase() };
+  if (cs.length === 1) return { st: "ok", nome: cs[0].nome.toUpperCase(), orig: cs[0].nome };
   if (cs.length > 1) return { st: "ambiguo", opcoes: cs.map(c => c.nome.toUpperCase()) };
   return { st: "nao" };
 }

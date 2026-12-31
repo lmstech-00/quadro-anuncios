@@ -38,6 +38,7 @@ button:disabled{opacity:.5;cursor:default}
 .seg button.on[data-p="campo"]{background:#6a4c93}
 .seg .cur{display:none}
 .card .cab select{background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:4px 6px;color:var(--tx);font:inherit;font-size:13px}
+#p_dm,#p_df{background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:6px;color:var(--tx);font:inherit}#p_hm,#p_hf{background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:5px 7px;color:var(--tx);font:inherit}
 .lr{display:grid;grid-template-columns:var(--c);gap:6px;align-items:end;margin-top:4px}
 .lr label.f{margin:0}.lr .rm{margin:0;min-height:34px}
 .add{margin-top:8px}
@@ -157,6 +158,23 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
     <div class="row add"><button id="a_ler" onclick="AQ.lerTudo()">Ler tudo e preencher</button></div>
     <div id="a_res" class="msg" role="status" style="margin-top:8px"></div>
    </div>
+   <div class="card"><h3>Enviar para o Papiro</h3>
+    <div class="msg">Manda as semanas prontas direto para o quadro do Papiro. <b>Cada envio substitui no Papiro as semanas enviadas</b>, inclusive o que foi corrigido à mão lá.</div>
+    <div class="g2" style="margin-top:6px">
+     <label class="f">Endereço da integração<input id="p_url" type="url" inputmode="url" oninput="PAP.salva()"></label>
+     <label class="f">Chave (fica só neste aparelho)<input id="p_key" type="password" autocomplete="off" oninput="PAP.salva()"></label>
+    </div>
+    <div class="g2">
+     <div><label class="f">Reunião do meio de semana</label><div class="row"><select id="p_dm" onchange="PAP.salva()"></select><input id="p_hm" type="time" onchange="PAP.salva()"></div></div>
+     <div><label class="f">Reunião do fim de semana</label><div class="row"><select id="p_df" onchange="PAP.salva()"></select><input id="p_hf" type="time" onchange="PAP.salva()"></div></div>
+    </div>
+    <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="p_r" checked onchange="PAP.salva()"> Reuniões (Folhas)</label>
+     <label class="chk"><input type="checkbox" id="p_i" checked onchange="PAP.salva()"> Indicadores e microfones</label>
+     <label class="chk"><input type="checkbox" id="p_c" checked onchange="PAP.salva()"> Saídas de campo</label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="p_g" checked onchange="PAP.salva()"> Nomes com a grafia do banco de nomes (ex.: "Jose" → "José da Silva")</label></div>
+    <div class="row add"><button class="s" onclick="PAP.ver()">Ver o que será enviado</button><button id="p_env" onclick="PAP.enviar()">Enviar para o Papiro</button></div>
+    <div id="p_res" class="msg" role="status" style="margin-top:6px"></div>
+   </div>
    <div class="card"><h3>Histórico</h3><div id="a_log"></div></div>
   </section>
  </main>
@@ -242,7 +260,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=18"></script>
+<script src="lib.js?v=19"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -594,7 +612,7 @@ const FL = (() => {
   $("f_adic").addEventListener("input", () => { if (!F[cur]) return; F[cur].nomes.adicional = $("f_adic").value; previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { addParte, secaoParte, moveParte, tiraParte, verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { dados: () => ({ F, ano: +$("f_ano").value || new Date().getFullYear() }), addParte, secaoParte, moveParte, tiraParte, verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */
@@ -683,7 +701,7 @@ const IN = (() => {
   if (s && Array.isArray(s.semanas)) D = s;
   if (D.semanas.length && innerWidth > 880) $("i_det").open = true;
   desenhar();
-  return { verTexto: () => App.verTexto({ "Programação de indicadores": lidoI }), aplicaNomes, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
+  return { dados: () => D, verTexto: () => App.verTexto({ "Programação de indicadores": lidoI }), aplicaNomes, lerPdf, set, setData, setAss, setAssTxt, setSep, setTitulo, remover, addSemana, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pI"), p) };
 })();
 
 /* ---------- SAÍDAS DE CAMPO ---------- */
@@ -771,7 +789,7 @@ const CP = (() => {
   const s = ler("campo_v1"); if (s && s.semana && s.sabados && Array.isArray(s.domingos)) D = s;
   if (innerWidth > 880) $("c_det").open = true;
   desenhar();
-  return { verTexto: () => App.verTexto({ "Programação de serviço de campo": lido }), aplicaNomes, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
+  return { dados: () => D, verTexto: () => App.verTexto({ "Programação de serviço de campo": lido }), aplicaNomes, lerArq, set, setData, add, rm, mover, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pC"), p) };
 })();
 
 /* ---------- ARQUIVOS ---------- */
@@ -809,7 +827,7 @@ const AQ = (() => {
   }
   // histórico de envios
   const log = (acao, slot, nome) => { const h = ler("arquivos_log") || []; h.unshift({ t: Date.now(), acao, slot, nome }); gravar("arquivos_log", h.slice(0, 40)); mostraLog(); };
-  const rotulo = k => (SLOTS.find(x => x[0] === k) || [, k === "nomes" ? "Banco de nomes" : k])[1];
+  const rotulo = k => (SLOTS.find(x => x[0] === k) || [, k === "nomes" ? "Banco de nomes" : k === "papiro" ? "Papiro" : k])[1];
   function mostraLog() {
     const h = ler("arquivos_log") || [];
     $("a_log").innerHTML = h.length ? `<ul class="res">${h.slice(0, 15).map(x => `<li><small>${quando(x.t)}</small> — <b>${esc(x.acao)}</b>: ${esc(x.nome)} <small>(${esc(rotulo(x.slot))})</small></li>`).join("")}</ul>` : `<span class="msg">Nenhum envio ainda.</span>`;
@@ -949,7 +967,125 @@ const AQ = (() => {
   carrega();
   function salvaFixo(v) { gravar("sent_dir_fixo", v.trim()); FL.aplicaFixos(); }
   try { $("a_sdir").value = ler("sent_dir_fixo") || ""; } catch (e) {}
-  return { salvaFixo, escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
+  return { registra: (acao, nome) => log(acao, "papiro", nome), salvaFixo, escolher, remover, removerUm, removerFonte, abrir, importaNomes, salvaNomes, completar, lerTudo, previa: () => {} };
+})();
+
+/* ---------- INTEGRAÇÃO COM O PAPIRO ---------- */
+const PAP = (() => {
+  const DIAS = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
+  const SEC = { tesouros: "Tesouros da Palavra de Deus", ministerio: "Faça seu melhor no ministério", vida: "Nossa vida cristã" };
+  const PADRAO = { url: "https://papiro.5n1.com.br/api/integracao/quadros", key: "", dm: "", hm: "", df: "", hf: "", r: true, i: true, c: true, g: true };
+  const cfg = () => ({ ...PADRAO, ...(ler("papiro_cfg") || {}) });
+  const msg = (t, e) => { $("p_res").innerHTML = t; $("p_res").className = "msg" + (e ? " err" : ""); };
+  ["p_dm", "p_df"].forEach(id => $(id).innerHTML = `<option value="">— escolha o dia —</option>` + DIAS.map((d, i) => `<option value="${i}">${d}</option>`).join(""));
+  function carrega() { const c = cfg(); $("p_url").value = c.url; $("p_key").value = c.key; $("p_dm").value = c.dm; $("p_hm").value = c.hm; $("p_df").value = c.df; $("p_hf").value = c.hf; $("p_r").checked = c.r; $("p_i").checked = c.i; $("p_c").checked = c.c; $("p_g").checked = c.g; }
+  function salva() { gravar("papiro_cfg", { url: $("p_url").value.trim(), key: $("p_key").value.trim(), dm: $("p_dm").value, hm: $("p_hm").value, df: $("p_df").value, hf: $("p_hf").value, r: $("p_r").checked, i: $("p_i").checked, c: $("p_c").checked, g: $("p_g").checked }); }
+  // datas
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const segundaDe = t => { const d = new Date(t), w = (d.getUTCDay() + 6) % 7; return t - w * 864e5; };
+  const dia = (seg, idx) => idx === "" || idx == null ? null : iso(seg + (+idx) * 864e5);
+  const semanaFolha = (sem, ano) => { const x = new Lib.Designacoes(ano).semanaDe(sem); return Date.UTC(+x.opcoes[0][0].slice(0, 4), +x.opcoes[0][0].slice(5, 7) - 1, +x.opcoes[0][0].slice(8)); };
+  const dmY = s => { const m = String(s || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? Date.UTC(+m[3], m[2] - 1, +m[1]) : null; };
+  // nomes: grafia do banco (se pedido), vários nomes separados por " / "
+  let base = null;
+  const nome = n => { n = String(n || "").trim(); if (!n) return ""; if (!cfg().g || !base || !base.length) return n; const r = Lib.nomes.completa(n, base); return r.st === "ok" && r.orig ? r.orig : n; };
+  const pessoas = (...ns) => ns.map(nome).filter(Boolean).join(" / ");
+  const tc = s => String(s || "").toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/-Feira/g, "-feira");
+  const it = o => { const x = {}; for (const [k, v] of Object.entries(o)) if (v != null && String(v).trim() !== "") x[k] = String(v).trim(); return x; };
+  // ---- montagem dos quadros
+  function quadroReunioes(c) {
+    const { F, ano } = FL.dados(), itens = [], est = App.estilo.get("folhas"), fds = !("v_fds" in est) || est.v_fds;
+    for (const f of F) {
+      const seg = semanaFolha(f.sem, ano), md = dia(seg, c.dm), fd = dia(seg, c.df), n = f.nomes || {};
+      const M = o => itens.push(it({ data: md, hora: c.hm, categoria: "Reunião Vida e Ministério", ...o }));
+      M({ secao: "Abertura", parte: "Presidente", pessoas: pessoas(n.pres) });
+      M({ secao: "Abertura", parte: "Oração inicial", pessoas: pessoas(n.orac) });
+      for (const x of Lib.secoes(f.sem)) {
+        const q = x.it, k = q.num, det = [q.minutos ? `${q.minutos} min` : "", q.tag].filter(Boolean).join(" · ");
+        if (x.tipo === "estudo") { M({ secao: SEC.vida, parte: `${q.titulo} — dirigente`, detalhe: det, pessoas: pessoas(n.dir) }); M({ secao: SEC.vida, parte: `${q.titulo} — leitor`, pessoas: pessoas(n.leit) }); continue; }
+        M({ secao: SEC[x.secao], parte: q.titulo, detalhe: det, pessoas: x.secao === "ministerio" ? pessoas(n[`n${k}a`] || n[`n${k}`], n[`n${k}b`]) : pessoas(n[`n${k}`] || n[`n${k}a`]) });
+      }
+      M({ secao: "Encerramento", parte: "Oração final", pessoas: pessoas(n.orac_fim) });
+      if (fds) {
+        const W = o => itens.push(it({ data: fd, hora: c.hf, categoria: "Reunião do fim de semana", ...o }));
+        const [oRec, ...cRec] = String(n.disc_orad || "").split(" / "), [oEnv, ...cEnv] = String(n.env_orad || "").split(" / ");
+        W({ secao: "Discurso público", parte: "Presidente", pessoas: pessoas(n.fds_pres) });
+        W({ secao: "Discurso público", parte: "Discurso público", detalhe: [n.disc_tema, cRec.join(" / ")].filter(Boolean).join(" — "), pessoas: pessoas(oRec) });
+        W({ secao: "Estudo de A Sentinela", parte: "Dirigente de A Sentinela", detalhe: n.sent_tema, pessoas: pessoas(n.sent_dir) });
+        W({ secao: "Estudo de A Sentinela", parte: "Leitor de A Sentinela", pessoas: pessoas(n.sent_leit) });
+        if (oEnv) W({ secao: "Orador enviado", parte: "Orador enviado", detalhe: n.env_tema, pessoas: pessoas(oEnv), local: cEnv.join(" / ") });
+      }
+      if (n.assembleia) M({ secao: "Aviso", parte: "Assembleia", detalhe: n.assembleia });
+    }
+    return { itens: itens.filter(x => x.pessoas || x.parte === "Assembleia"), semanas: F.length };
+  }
+  function quadroIndicadores(c) {
+    const D = IN.dados(), itens = [];
+    for (const w of D.semanas || []) {
+      const t = dmY(w.data); if (t == null) continue; const seg = segundaDe(t);
+      if (w.assembleia) { itens.push(it({ data: dia(seg, c.dm) || iso(t), categoria: "Partes mecânicas", parte: "Assembleia", detalhe: w.assembleia })); continue; }
+      [[c.dm, c.hm, "Meio de semana"], [c.df, c.hf, "Fim de semana"]].forEach(([di, h, sec], j) => {
+        const r = (w.linhas || [])[j] || {}, d = dia(seg, di);
+        const P = o => { const x = it({ data: d, hora: h, categoria: "Partes mecânicas", secao: sec, ...o }); if (x.pessoas) itens.push(x); };
+        P({ parte: "Indicadores", pessoas: pessoas(r.i1, r.i2) }); P({ parte: "Microfones volantes", pessoas: pessoas(r.mic) }); P({ parte: "Microfone do palco", pessoas: pessoas(r.palco) });
+      });
+    }
+    return { itens, semanas: (D.semanas || []).length };
+  }
+  function quadroCampo() {
+    const D = CP.dados(), itens = [];
+    for (const r of D.semana.linhas || []) {
+      const rev = /REVEZ/i.test(r.dir || "");
+      itens.push(it({ rotulo_dia: tc(r.dia), hora: r.hora, categoria: "Saída de campo", secao: "Durante a semana", parte: "Dirigente", pessoas: rev ? "" : pessoas(r.dir), detalhe: rev ? "Revezamento" + (r.rev ? ": " + String(r.rev).split(/\s*,\s*/).map(nome).join(", ") : "") : "", local: D.semana.local }));
+    }
+    for (const r of D.sabados.linhas || []) { const t = dmY(r.data); if (t == null) continue; itens.push(it({ data: iso(t), hora: r.hora || D.sabados.hora, categoria: "Saída de campo", secao: "Sábados", parte: "Dirigente", pessoas: pessoas(r.dir), local: D.sabados.local })); }
+    for (const r of D.domingos || []) { const [g, ...p] = String(r.grupo || "").split("/"); itens.push(it({ rotulo_dia: "Domingo", hora: r.hora, categoria: "Saída de campo", secao: "Domingos", parte: p.length ? g.trim() : "Grupo", pessoas: pessoas(p.length ? p.join("/").trim() : r.grupo), local: r.local })); }
+    return { itens, semanas: (D.sabados.linhas || []).length };
+  }
+  const faixa = its => { const ds = its.map(x => x.data).filter(Boolean).sort(); return ds.length ? `${ds[0].split("-").reverse().join("/")} a ${ds[ds.length - 1].split("-").reverse().join("/")}` : ""; };
+  function monta() {
+    const c = cfg(), problemas = [], quadros = [];
+    base = Lib.nomes.criaBase(($("a_nomes").value || "").split(/\r?\n/));
+    if (c.r || c.i) { if (c.dm === "") problemas.push("escolha o dia da reunião do meio de semana"); if (c.df === "") problemas.push("escolha o dia da reunião do fim de semana"); }
+    if (problemas.length) return { problemas };
+    if (c.r) { const q = quadroReunioes(c); if (q.itens.length) quadros.push({ aba: "Quadro de anúncios — Reuniões", nome: `Reuniões ${faixa(q.itens)}`, tipo: "reunioes", itens: q.itens }); }
+    if (c.i) { const q = quadroIndicadores(c); if (q.itens.length) quadros.push({ aba: "Quadro de anúncios — Indicadores", nome: `Indicadores e microfones ${faixa(q.itens)}`, tipo: "mecanicas", itens: q.itens }); }
+    if (c.c) { const q = quadroCampo(); if (q.itens.length) quadros.push({ aba: "Quadro de anúncios — Saídas de campo", nome: `Saídas de campo ${faixa(q.itens)}`.trim(), tipo: "campo", itens: q.itens }); }
+    if (!quadros.length) problemas.push("não há nada para enviar (marque ao menos um tipo que tenha dados no app)");
+    return { quadros, problemas };
+  }
+  const resumo = q => q.quadros.map(x => `<li><b>${esc(x.nome)}</b> — ${x.itens.length} designação(ões)</li>`).join("");
+  function ver() {
+    const q = monta(); if (q.problemas.length) { msg("Antes de enviar: " + esc(q.problemas.join("; ")) + ".", 1); return; }
+    App.verTexto({ "O que será enviado ao Papiro": JSON.stringify({ quadros: q.quadros }, null, 2) });
+  }
+  async function enviar() {
+    salva(); const c = cfg();
+    if (!/^https:\/\//.test(c.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(c.url)) { msg("Informe o endereço da integração (https://…).", 1); return; }
+    if (!c.key) { msg("Informe a chave da integração.", 1); return; }
+    const q = monta(); if (q.problemas.length) { msg("Antes de enviar: " + esc(q.problemas.join("; ")) + ".", 1); return; }
+    if (!confirm("Enviar para o Papiro?\n\n" + q.quadros.map(x => `• ${x.nome}: ${x.itens.length} designações`).join("\n") + "\n\nAs semanas enviadas serão APAGADAS e regravadas no Papiro (inclusive o que foi corrigido à mão lá). Os horários fixos das saídas de campo também são trocados.")) return;
+    $("p_env").disabled = true; msg("Enviando…");
+    try {
+      const res = await fetch(c.url, { method: "POST", headers: { "Authorization": "Bearer " + c.key, "Content-Type": "application/json" }, body: JSON.stringify({ quadros: q.quadros }) });
+      let corpo = null; try { corpo = await res.json(); } catch (e) { try { corpo = await res.text(); } catch (e2) {} }
+      const det = corpo && typeof corpo === "object" ? (corpo.detail || corpo.erro || corpo.error || corpo.message) : corpo;
+      const detTxt = det ? " " + esc(typeof det === "string" ? det : JSON.stringify(det)) : "";
+      if (res.ok) {
+        const lista = Array.isArray(corpo) ? corpo : (corpo && (corpo.quadros || corpo.criados)) || [];
+        msg(`<b>Enviado.</b> <ul class="res">${lista.length ? lista.map(x => `<li>${esc(x.nome || x.id)} — ${esc(x.total ?? "")} designações${x.inicio ? ` (${esc(x.inicio)} a ${esc(x.fim || "")})` : ""}</li>`).join("") : resumo(q)}</ul>`);
+        AQ.registra && AQ.registra("enviado ao Papiro", q.quadros.map(x => x.nome).join("; "));
+      } else {
+        const ERR = { 400: "O Papiro recusou o envio (nenhum quadro ou campo não aceito).", 401: "Chave errada ou ausente. Confira a chave.", 422: "O Papiro não aceitou o formato de algum item.", 429: "Muitas tentativas com chave errada: o Papiro bloqueou por 15 minutos.", 503: "A integração está desligada no servidor do Papiro (falta a chave no .env)." };
+        msg(`<b>Erro ${res.status}${ERR[res.status] ? ":" : "."}</b> ${ERR[res.status] || ""}${detTxt}`, 1);
+      }
+    } catch (e) {
+      msg("<b>Não consegui falar com o Papiro.</b> Ou o aparelho está sem internet, ou o servidor do Papiro não libera este site (CORS): ele precisa responder com <code>Access-Control-Allow-Origin: " + esc(location.origin) + "</code> e aceitar os cabeçalhos Authorization e Content-Type.", 1);
+    }
+    $("p_env").disabled = false;
+  }
+  carrega();
+  return { salva, ver, enviar, monta };
 })();
 
 App.painelEstilo("folhas", () => FL.previa()); App.painelEstilo("indicadores", () => IN.previa()); App.painelEstilo("campo", () => CP.previa());
