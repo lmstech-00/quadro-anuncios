@@ -13,7 +13,7 @@ const ESTILOS = {
     ["c_tesouros", "Faixa 1", "#329598", "c"], ["c_ministerio", "Faixa 2", "#BF8F00", "c"], ["c_vida", "Faixa 3", "#BE3300", "c"],
     ["c_discurso", "Discurso público", "#BFBFBF", "c"], ["c_sentinela", "A Sentinela", "#FF9900", "c"], ["c_orador", "Orador enviado", "#00B0F0", "c"],
     ["c_faixa_txt", "Texto das faixas", "#FFFFFF", "c"], ["c_texto", "Texto e nomes", "#000000", "c"], ["c_rotulo", "Rótulos", "#7F7F7F", "c"],
-    ["v_congregacao", "Nome da congregação", true, "v"], ["v_canticos", "Cânticos", true, "v"], ["v_fds", "Reunião do fim de semana", true, "v"],
+    ["v_congregacao", "Nome da congregação", true, "v"], ["v_adicional", "Conteúdo adicional", true, "v"], ["v_canticos", "Cânticos", true, "v"], ["v_fds", "Reunião do fim de semana", true, "v"],
     ["v_discurso", "Discurso público", true, "v"], ["v_sentinela", "Estudo de A Sentinela", true, "v"], ["v_enviado", "Orador enviado", true, "v"],
     ["escala", "Tamanho da letra", 1, "n"],
   ],
@@ -693,6 +693,8 @@ function desenharFolha(sem, nomes, congregacao, P, E) {
   txt(X_CENTRO, Y(219.8), datas, true, FS_TIT2, PRETO, "c");
   txt(X_CENTRO, Y(261.8), e("t_sub"), true, FS_TIT3, PRETO, "c");
   if (e("v_congregacao")) txt(X_TXT, Y(310.5), congregacao, true, FS_CONG);
+  // conteúdo adicional: linha de baixo da congregação (até 2 linhas)
+  if (nomes.adicional && e("v_adicional")) quebra(String(nomes.adicional), true, FS_CONG, X_BAR1 - X_TXT).slice(0, 2).forEach((l, i) => txt(X_TXT, Y(310.5) + 10.5 * (i + 1), l, true, FS_CONG, PRETO));
   txt(X_TXT, Y(374.8), datas, true);
   txt(X_COL, Y(369.8), nomeLeitura(sem.leitura), true);
   rotulo(X_LAB, Y(369.8), e("t_presidente")); nome("pres", X_VAL, Y(369.8));
