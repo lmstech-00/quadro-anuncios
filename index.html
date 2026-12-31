@@ -37,6 +37,7 @@ button:disabled{opacity:.5;cursor:default}
 .seg button.on[data-p="indicadores"]{background:#2f5fa8}
 .seg button.on[data-p="campo"]{background:#6a4c93}
 .seg .cur{display:none}
+.card .cab select{background:var(--field);border:1px solid var(--bd);border-radius:5px;padding:4px 6px;color:var(--tx);font:inherit;font-size:13px}
 .lr{display:grid;grid-template-columns:var(--c);gap:6px;align-items:end;margin-top:4px}
 .lr label.f{margin:0}.lr .rm{margin:0;min-height:34px}
 .add{margin-top:8px}
@@ -241,7 +242,7 @@ details.est{background:var(--field);border:1px solid var(--bd);border-radius:8px
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/ocr/tesseract.min.js"></script>
-<script src="lib.js?v=17"></script>
+<script src="lib.js?v=18"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -487,7 +488,7 @@ const FL = (() => {
     F.forEach(f => { f.nomes.sent_dir = fixo; });
     if (!semRedesenhar) { guardar(); desenhar(); }
   }
-  const CHAVES = ["pres", "pres_fim", "orac", "orac_fim", "dir", "leit", "n1", "n2", "n3", "n4a", "n4b", "n5a", "n5b", "n6a", "n6b", "n7", "fds_pres", "sent_dir", "sent_leit"];
+  const CHAVES = ["pres", "pres_fim", "orac", "orac_fim", "dir", "leit", ...Array.from({ length: 12 }, (_, i) => ["", "a", "b"].map(s => `n${i + 1}${s}`)).flat(), "fds_pres", "sent_dir", "sent_leit"];
   function aplicaNomes(base, st) {
     for (const f of F) {
       for (const k of CHAVES) if (f.nomes[k]) f.nomes[k] = App.trocaNome(f.nomes[k], base, st);
@@ -500,6 +501,29 @@ const FL = (() => {
   const campo = (rot, path, val, area) => `<div><label class="f">${rot}${area ? "" : `<input value="${esc(val)}" oninput="FL.setP('${path}',this.value)">`}</label>${area ? `<textarea aria-label="${rot}" oninput="FL.setP('${path}',this.value,1)">${esc(val)}</textarea>` : ""}</div>`;
   const N = (k, l) => campo(l, "nomes." + k, F[cur].nomes[k]);
   function ir(i) { cur = i; desenhar(); }
+  // ---- partes: seção, ordem e numeração (os nomes acompanham o novo número)
+  const ORD = ["tesouros", "ministerio", "vida"];
+  function renumera() {
+    const f = F[cur], sx = Lib.secoes(f.sem).map((x, i) => ({ ...x, i }));
+    sx.sort((a, b) => ORD.indexOf(a.secao) - ORD.indexOf(b.secao) || (a.tipo === "estudo") - (b.tipo === "estudo") || a.i - b.i);
+    const velhos = { ...f.nomes }, novos = { ...f.nomes };
+    for (const x of sx) for (const suf of ["", "a", "b"]) delete novos[`n${x.it.num}${suf}`];
+    sx.forEach((x, k) => { const nv = k + 1; for (const suf of ["", "a", "b"]) { const v = velhos[`n${x.it.num}${suf}`]; if (v !== undefined) novos[`n${nv}${suf}`] = v; } x.it.num = nv; x.it.secao = x.secao; });
+    f.sem.itens = sx.map(x => x.it); f.nomes = novos;
+  }
+  function addParte(sec) { if (!F[cur]) return; F[cur].sem.itens.push({ num: 99, secao: sec, titulo: "Nova parte", minutos: "", tag: "", paragrafos: [] }); renumera(); desenhar(); guardar(); }
+  function secaoParte(i, sec) { F[cur].sem.itens[i].secao = sec; renumera(); desenhar(); guardar(); }
+  function moveParte(i, d) {
+    const its = F[cur].sem.itens, j = i + d; if (j < 0 || j >= its.length) return;
+    Lib.secoes(F[cur].sem).forEach(x => { x.it.secao = x.secao; });
+    if (its[i].secao !== its[j].secao) { its[i].secao = its[j].secao; } else { [its[i], its[j]] = [its[j], its[i]]; }
+    renumera(); desenhar(); guardar();
+  }
+  function tiraParte(i) {
+    const it = F[cur].sem.itens[i]; if (!it || !confirm(`Remover a parte ${it.num} (${it.titulo})?`)) return;
+    for (const suf of ["", "a", "b"]) delete F[cur].nomes[`n${it.num}${suf}`];
+    F[cur].sem.itens.splice(i, 1); renumera(); desenhar(); guardar();
+  }
   function desenhar() {
     $("f_tabs").innerHTML = F.map((f, i) => `<button class="${i == cur ? "on" : ""}${f.nomes.assembleia ? " avi" : ""}" onclick="FL.ir(${i})">${esc(f.sem.datas.replace(/ DE /g, " ").toLowerCase())}</button>`).join("");
     if (!F.length) {
@@ -512,13 +536,23 @@ const FL = (() => {
     h += `<div class="card"><h3>Cabeçalho</h3><div class="g3">${campo("Datas", "sem.datas", s.datas)}${campo("Leitura", "sem.leitura", s.leitura)}${campo("Cântico inicial", "sem.cantico_inicial", s.cantico_inicial)}</div>
     <div class="g3">${campo("Cântico do meio", "sem.cantico_meio", s.cantico_meio)}${campo("Cântico final", "sem.cantico_final", s.cantico_final)}${campo("Min. iniciais", "sem.min_iniciais", s.min_iniciais)}</div>
     <div class="g2">${N("pres", "Presidente")}${N("orac", "Oração inicial")}</div></div>`;
-    s.itens.forEach((it, i) => {
-      const p = `sem.itens.${i}.`; let ns = "";
-      if ([4, 5, 6].includes(it.num)) ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante) — deixe vazio se for individual")}</div>`;
-      else if (it.num == 8) ns = `<div class="g2">${N("dir", "Dirigente")}${N("leit", "Leitor")}</div>`;
+    const SEC = { tesouros: "Tesouros da Palavra de Deus", ministerio: "Faça seu melhor no ministério", vida: "Nossa vida cristã" };
+    const sx = Lib.secoes(s);
+    let secAnt = null;
+    const botaoAdd = sec => sec !== "tesouros" ? `<button class="s add" style="margin:0 0 12px" onclick="FL.addParte('${sec}')">+ Adicionar parte em ${SEC[sec]}</button>` : "";
+    sx.forEach((x, i) => {
+      const it = x.it, p = `sem.itens.${i}.`; let ns = "";
+      if (x.secao !== secAnt) { if (secAnt) h += botaoAdd(secAnt); h += `<div class="mes">${SEC[x.secao].toUpperCase()}</div>`; secAnt = x.secao; }
+      if (x.tipo === "estudo") ns = `<div class="g2">${N("dir", "Dirigente")}${N("leit", "Leitor")}</div>`;
+      else if (x.secao === "ministerio") ns = `<div class="g2">${N("n" + it.num + "a", "Nome 1")}${N("n" + it.num + "b", "Nome 2 (ajudante) — deixe vazio se for individual")}</div>`;
       else ns = N("n" + it.num, "Nome");
-      h += `<div class="card"><h3>Parte ${it.num}</h3><div class="g3">${campo("Título", p + "titulo", it.titulo)}${campo("Minutos", p + "minutos", it.minutos)}${campo("Etiqueta", p + "tag", it.tag)}</div>${campo("Descrição (um parágrafo por linha)", p + "paragrafos", (it.paragrafos || []).join("\n"), 1)}${ns}</div>`;
+      const sel = `<select aria-label="Seção da parte ${it.num}" onchange="FL.secaoParte(${i},this.value)">${Object.entries(SEC).map(([k, v]) => `<option value="${k}"${k === x.secao ? " selected" : ""}>${v}</option>`).join("")}</select>`;
+      h += `<div class="card"><div class="cab"><h3 style="margin:0">Parte ${it.num}</h3>${sel}<span style="flex:1"></span>
+        <button class="s rm" title="Subir" aria-label="Subir parte ${it.num}" onclick="FL.moveParte(${i},-1)">↑</button><button class="s rm" title="Descer" aria-label="Descer parte ${it.num}" onclick="FL.moveParte(${i},1)">↓</button><button class="s rm" onclick="FL.tiraParte(${i})">Remover</button></div>
+        <div class="g3">${campo("Título", p + "titulo", it.titulo)}${campo("Minutos", p + "minutos", it.minutos)}${campo("Etiqueta", p + "tag", it.tag)}</div>${campo("Descrição (um parágrafo por linha)", p + "paragrafos", (it.paragrafos || []).join("\n"), 1)}${ns}</div>`;
     });
+    if (secAnt) h += botaoAdd(secAnt);
+    for (const sec of ["ministerio", "vida"]) if (!sx.some(x => x.secao === sec)) h += `<div class="mes">${SEC[sec].toUpperCase()}</div>` + botaoAdd(sec);
     h += `<div class="card"><h3>Final da reunião</h3><div class="g2">${N("pres_fim", "Presidente")}${N("orac_fim", "Oração final")}</div></div>
     <div class="card"><h3>Fim de semana</h3>${N("fds_pres", "Presidente")}<div class="g2">${N("disc_tema", "Discurso: tema")}${N("disc_orad", "Discurso: orador / congregação")}</div>
     <div class="g2">${N("sent_tema", "Sentinela: tema")}${N("sent_dir", "Sentinela: dirigente")}</div>${N("sent_leit", "Sentinela: leitor")}
@@ -560,7 +594,7 @@ const FL = (() => {
   $("f_adic").addEventListener("input", () => { if (!F[cur]) return; F[cur].nomes.adicional = $("f_adic").value; previa(); guardar(); });
   $("f_ano").addEventListener("input", guardar);
   desenhar();
-  return { verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
+  return { addParte, secaoParte, moveParte, tiraParte, verTexto, aplicaNomes, aplicaFixos, lerPdfs, setP, ir, baixar, salvarProjeto, abrirProjeto, limpar, previa, modo: p => App.modo($("pF"), p) };
 })();
 
 /* ---------- INDICADORES ---------- */

@@ -142,19 +142,19 @@ function paragrafos(linhas) {
 }
 
 function separaItens(colunas) {
-  const itens = []; let atual = null, cantico = null; const legendas = [];
+  const itens = []; let atual = null, cantico = null, depoisCantico = false; const legendas = [];
   const todas = [];
   for (const col of colunas) { todas.push(null); todas.push(...col); }
   for (const l of todas) {
     if (l === null) { if (atual) itens.push(atual); atual = null; continue; }
     const t = arruma(l.texto);
     const mc = t.match(/^C.ntico (\d+)$/);
-    if (mc) { cantico = mc[1]; continue; }
+    if (mc) { cantico = mc[1]; depoisCantico = true; continue; }
     if (RUIDO.test(t)) continue;
-    const m = t.match(/^([1-8])\.\s+(.*)$/);
+    const m = t.match(/^([1-9]|1[0-2])\.\s+(.*)$/);
     if (m && (!atual || +m[1] > atual.num)) {
       if (atual) itens.push(atual);
-      atual = { num: +m[1], tl: [m[2]], linhas: [], minOk: /\(\d+ min\)/.test(m[2]) };
+      atual = { num: +m[1], tl: [m[2]], linhas: [], minOk: /\(\d+ min\)/.test(m[2]), secao: +m[1] <= 3 ? "tesouros" : depoisCantico ? "vida" : "ministerio" };
       continue;
     }
     if (!atual) { legendas.push(t); continue; }
@@ -166,7 +166,7 @@ function separaItens(colunas) {
     let t = it.tl[0];
     for (const n of it.tl.slice(1)) t = (t.endsWith("-") && /^\p{Ll}/u.test(n)) ? t.slice(0, -1) + n : t + " " + n;
     const mm = t.match(/\((\d+) min\)\s*(.*)$/);
-    const o = { num: it.num, titulo: mm ? t.slice(0, mm.index).trim() : t, minutos: mm ? +mm[1] : null, tag: mm ? mm[2].trim() : "", paragrafos: paragrafos(it.linhas) };
+    const o = { num: it.num, secao: it.secao, titulo: mm ? t.slice(0, mm.index).trim() : t, minutos: mm ? +mm[1] : null, tag: mm ? mm[2].trim() : "", paragrafos: paragrafos(it.linhas) };
     if (o.paragrafos[0] === "Consideração." && !o.tag) o.tag = o.paragrafos.shift();
     return o;
   });
@@ -222,6 +222,17 @@ function extrairSemanas(paginas) {
 
 return { extrairSemanas };
 })();
+
+// Seção e tipo de cada parte. Partes sem seção gravada (dados antigos): 1–3 Tesouros; títulos de ministério -> Faça seu melhor; o resto -> Nossa vida cristã
+const RE_MIN = /Iniciando conversas|Cultivando o interesse|Fazendo disc[ií]pulos|Explicando suas cren[çc]as|O que voc[eê] diria|^Discurso$|Demonstra[çc][ãa]o/i;
+function secoes(sem) {
+  return (sem.itens || []).map(it => {
+    const tipo = /estudo b[ií]blico de congrega/i.test(it.titulo || "") || it.estudo ? "estudo" : /leitura da b[ií]blia/i.test(it.titulo || "") ? "leitura" : /joias espirituais/i.test(it.titulo || "") ? "joias" : "normal";
+    let sec = it.secao;
+    if (!sec) sec = it.num <= 3 ? "tesouros" : tipo === "estudo" ? "vida" : RE_MIN.test(it.titulo || "") ? "ministerio" : it.num <= 6 ? "ministerio" : "vida";
+    return { it, secao: sec, tipo };
+  });
+}
 
 const D = (() => {// Porta de designacoes.py: lê os PDFs de nomes e monta os nomes de cada semana.
 const MESES = { janeiro: 1, fevereiro: 2, "março": 3, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
@@ -280,7 +291,7 @@ function leBloco(bloco) {
   const orac = [...corpo.matchAll(/ora[çc][ãa]o[ \t]*:[ \t]*(\S.*)$/gim)];
   d.orac_fim = orac.length ? limpaNome(orac[orac.length - 1][1]) : "";
   const ancoras = []; let pos = 0;
-  for (let n = 1; n <= 8; n++) {
+  for (let n = 1; n <= 12; n++) {
     const re = new RegExp(`(?<![\\w.])${n}\\.\\s+`, "g"); re.lastIndex = pos;
     const mm = re.exec(corpo); if (!mm) break;
     ancoras.push([n, mm]); pos = mm.index + mm[0].length;
@@ -289,7 +300,7 @@ function leBloco(bloco) {
     const fim = i + 1 < ancoras.length ? ancoras[i + 1][1].index : corpo.length;
     d.itens[n] = corpo.slice(mm.index + mm[0].length, fim);
   });
-  const r8 = d.itens[8] || "";
+  const r8 = Object.values(d.itens).reverse().find(t => /dirigente[ \t]*:/i.test(t)) || "";
   m = r8.match(/dirigente[ \t]*:[ \t]*(.*?)[ \t]*(?=leitor[ \t]*:|$)/im); d.dir = m ? limpaNome(m[1].replace(FIXOS, " ")) : "";
   m = r8.match(/leitor[ \t]*:[ \t]*(.*?)[ \t]*(?=c[aâ]n?tic|$)/im); d.leit = m ? limpaNome(m[1]) : "";
   return d;
@@ -404,10 +415,10 @@ class Designacoes {
     const d = kMeio ? this.meio[kMeio] : null;
     if (d) {
       Object.assign(nomes, { pres: d.pres, pres_fim: d.pres, orac: d.orac_ini, orac_fim: d.orac_fim, dir: d.dir, leit: d.leit });
-      for (const it of sem.itens) {
-        const n = it.num; if (n === 8 || !(n in d.itens)) continue;
-        const ns = nomesDoItem(d.itens[n], it);
-        if ([4, 5, 6].includes(n)) ns.slice(0, 2).forEach((nome, i) => { nomes[`n${n}${"ab"[i]}`] = nome; });
+      for (const x of secoes(sem)) {
+        const n = x.it.num; if (x.tipo === "estudo" || !(n in d.itens)) continue;
+        const ns = nomesDoItem(d.itens[n], x.it);
+        if (x.secao === "ministerio") ns.slice(0, 2).forEach((nome, i) => { nomes[`n${n}${"ab"[i]}`] = nome; });
         else nomes[`n${n}`] = ns.join(" ");
       }
     }
@@ -632,15 +643,15 @@ function nomeLeitura(txt) {
   const i = txt.indexOf(" "); const livro = i < 0 ? txt : txt.slice(0, i), caps = i < 0 ? "" : txt.slice(i + 1);
   return `${livro.charAt(0).toUpperCase()}${livro.slice(1).toLowerCase()} ${caps.replaceAll("-", "–")}`.trim();
 }
-function montaDesc(it) {
-  const n = it.num, ps = it.paragrafos || [];
+function montaDesc(it, x) {
+  const n = it.num, ps = it.paragrafos || [], sec = x ? x.secao : null, tipo = x ? x.tipo : null;
   let mins = (it.minutos !== null && it.minutos !== undefined && it.minutos !== "") ? `(${it.minutos} min)` : "";
   const tag = it.tag || "";
-  if (n === 1) return mins;
-  if (n === 7) return `${mins} ${tag || "Consideração."}`.trim();
-  if (n === 2) return `${mins}  ${ps.filter(p => !p.startsWith("Que joias")).slice(0, 1).join(" ")}`.trim();
-  if (n === 8) return `${mins} ${ps.join(" ")}`.trim();
-  if ([4, 5, 6].includes(n)) { if (tag) mins += ` ${tag}`; return `${mins} — ${ps.join(" ")}`.trim(); }
+  if (sec === "tesouros" && n === 1 && tipo === "normal") return mins;
+  if (tipo === "joias") return `${mins}  ${ps.filter(p => !p.startsWith("Que joias")).slice(0, 1).join(" ")}`.trim();
+  if (tipo === "estudo" || tipo === "leitura") return `${mins} ${ps.join(" ")}`.trim();
+  if (sec === "ministerio") { if (tag) mins += ` ${tag}`; return `${mins} — ${ps.join(" ")}`.trim(); }
+  if (sec === "vida") return `${mins} ${tag || "Consideração."}`.trim();
   return `${mins} ${ps.join(" ")}`.trim();
 }
 
@@ -669,22 +680,23 @@ function desenharFolha(sem, nomes, congregacao, P, E) {
   const rotulo = (x, base, s, tam = FS, al = "l") => txt(x, base, s, true, tam, CINZA, al);
   const faixa = (y, texto, cor) => { P.rect(X_BAR0, y, X_BAR1 - X_BAR0, BAR_H, cor); txt(X_BTXT, y + 11.0, texto, true, FS_BARRA, BRANCO); return y + ROW; };
 
-  const parte = (y, it) => {
-    const n = it.num, b = base1(y), bt = base1(y, ROW, FS_PARTE);
+  const parte = (y, x) => {
+    const it = x.it, n = it.num, b = base1(y), bt = base1(y, ROW, FS_PARTE);
     txt(X_NUM, bt, String(n), true, FS_PARTE); txt(X_TIT, bt, it.titulo, true, FS_PARTE);
-    // dupla (nome / ajudante) só quando há o segundo nome; parte individual (discurso etc.) fica sem a barra
-    const par = [4, 5, 6].includes(n) && !SEM_PAR.has(it.titulo) && String(nomes[`n${n}b`] || "").trim() !== "";
-    if ([1, 2, 3, 7].includes(n)) nome(`n${n}`, X_VAL, b);
-    else if ([4, 5, 6].includes(n)) {
-      if (par) { nome(`n${n}a`, X_N1R, b, "r"); txt(X_SLASH, b, "/", true, FS, PRETO, "c"); nome(`n${n}b`, X_VAL, b); }
-      else nome(`n${n}a`, X_VAL, b);
-    } else if (n === 8) { rotulo(X_LAB, b, e("t_dirigente")); nome("dir", X_VAL, b); }
-    if (n === 3) { txt(X_COL, b, montaDesc(it)); return y + ROW; }
+    const nm = (...ks) => { for (const k of ks) if (String(nomes[k] || "").trim()) return String(nomes[k]); return ""; };
+    if (x.tipo === "estudo") { rotulo(X_LAB, b, e("t_dirigente")); nome("dir", X_VAL, b); }
+    else if (x.secao === "ministerio") {
+      // dupla (nome / ajudante) só quando há o segundo nome; parte individual (discurso etc.) fica sem a barra
+      const a = nm(`n${n}a`, `n${n}`), bb = SEM_PAR.has(it.titulo) ? "" : nm(`n${n}b`);
+      if (bb) { txt(X_N1R, b, a, true, FS, PRETO, "r"); txt(X_SLASH, b, "/", true, FS, PRETO, "c"); txt(X_VAL, b, bb, true, FS, PRETO); }
+      else txt(X_VAL, b, a, true, FS, PRETO);
+    } else txt(X_VAL, b, nm(`n${n}`, `n${n}a`), true, FS, PRETO);
+    if (x.tipo === "leitura") { txt(X_COL, b, montaDesc(it, x)); return y + ROW; }
     y += ROW;
-    let linhas = quebra(montaDesc(it), false, FS, WRAP_DESC); if (!linhas.length) linhas = [""];
-    const h = Math.max(n === 2 ? 2 * ROW : ROW, 10.8 + (linhas.length - 1) * LEAD + 4.2);
+    let linhas = quebra(montaDesc(it, x), false, FS, WRAP_DESC); if (!linhas.length) linhas = [""];
+    const h = Math.max(x.tipo === "joias" ? 2 * ROW : ROW, 10.8 + (linhas.length - 1) * LEAD + 4.2);
     linhas.forEach((ln, i) => txt(X_TXT, y + 10.8 + i * LEAD, ln));
-    if (n === 8) { rotulo(X_LAB, y + 10.8, e("t_leitor")); nome("leit", X_VAL, y + 10.8); }
+    if (x.tipo === "estudo") { rotulo(X_LAB, y + 10.8, e("t_leitor")); nome("leit", X_VAL, y + 10.8); }
     return y + h;
   };
 
@@ -704,13 +716,14 @@ function desenharFolha(sem, nomes, congregacao, P, E) {
 
   let y = Y(437);
   y = faixa(y, e("t_tesouros"), COR.tesouros);
-  for (const n of [1, 2, 3]) if (itens[n]) y = parte(y, itens[n]);
+  const sx = secoes(sem), da = s => sx.filter(x => x.secao === s);
+  for (const x of da("tesouros")) y = parte(y, x);
   y = faixa(y, e("t_ministerio"), COR.ministerio);
-  for (const n of [4, 5, 6]) if (itens[n]) y = parte(y, itens[n]);
+  for (const x of da("ministerio")) y = parte(y, x);
   y = faixa(y, e("t_vida"), COR.vida);
   if (sem.cantico_meio && e("v_canticos")) txt(X_TXT, y + 10.7, `${e("t_cantico")} ${sem.cantico_meio}`);
   y += ROW;
-  for (const n of [7, 8]) if (itens[n]) y = parte(y, itens[n]);
+  for (const x of [...da("vida").filter(x => x.tipo !== "estudo"), ...da("vida").filter(x => x.tipo === "estudo")]) y = parte(y, x);
 
   let b = base1(y);
   txt(X_TXT, b, `${e("t_com_fim")} (${sem.min_finais} min)`);
@@ -1176,5 +1189,5 @@ const linhasDeTexto = txt => String(txt || "").split(/\r?\n/).map(l => l.split(/
 return { criaBase, completa, separaLista, nomesDeLinhas, linhasDeTexto };
 })();
 
-return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM, ESTILOS };
+return { ...E, ...D, ...FDS, ...Fo, ...I, ...C, nomes: NM, ESTILOS, secoes };
 })();
